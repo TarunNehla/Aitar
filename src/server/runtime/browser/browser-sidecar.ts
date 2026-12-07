@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import { join, resolve } from "node:path";
 import { config } from "../../config.js";
 import { errorForLog, logger } from "../../logger.js";
@@ -25,6 +27,11 @@ export function browserNetworkName(chatId: string): string {
 
 export function seccompProfilePath(): string {
   return resolve("docker/browser/seccomp.json");
+}
+
+/** Docker names a container's hostname after its id, which `docker network connect` accepts. */
+export function detectSelfContainer(): string | undefined {
+  return existsSync("/.dockerenv") ? hostname() : undefined;
 }
 
 export interface SidecarHandle {
@@ -68,6 +75,12 @@ function controllerEnvironment(token: string): Record<string, string> {
 export class BrowserSidecar {
   private readonly starting = new Map<string, Promise<SidecarHandle>>();
   private readonly handles = new Map<string, SidecarHandle>();
+
+  /**
+   * When the backend itself runs in a container, a port published on the host's
+   * loopback is unreachable from here, so it joins the chat network instead.
+   */
+  constructor(private readonly selfContainer: string | undefined = detectSelfContainer()) {}
 
   active(chatId: string): SidecarHandle | undefined {
     return this.handles.get(chatId);
@@ -161,6 +174,7 @@ export class BrowserSidecar {
 
     await this.ensureNetwork(network);
     await this.attachAgentContainer(network, chatId);
+    if (this.selfContainer) await this.connectContainer(network, this.selfContainer);
 
     await runProcess("docker", ["rm", "-f", container], { timeoutMs: 30_000 });
 
@@ -181,7 +195,7 @@ export class BrowserSidecar {
           "--name", container,
           "--network", network,
           "--network-alias", SIDECAR_ALIAS,
-          "--publish", `127.0.0.1::${CONTROLLER_PORT}`,
+          ...(this.selfContainer ? [] : ["--publish", `127.0.0.1::${CONTROLLER_PORT}`]),
           "--env-file", environmentFile,
           "--restart", "no",
           ...browserIsolationArguments(),
@@ -193,7 +207,9 @@ export class BrowserSidecar {
       await rm(environmentFile, { force: true });
     }
 
-    const endpoint = await this.publishedEndpoint(container);
+    const endpoint = this.selfContainer
+      ? `http://${container}:${CONTROLLER_PORT}`
+      : await this.publishedEndpoint(container);
     const handle: SidecarHandle = { chatId, container, network, endpoint, token };
     await this.waitUntilReady(handle);
     sidecarLogger.info({ chatId, container, network }, "Browser sidecar started");
@@ -224,14 +240,18 @@ export class BrowserSidecar {
    * dev server through an added alias rather than a republished port.
    */
   private async attachAgentContainer(network: string, chatId: string): Promise<void> {
+    await this.connectContainer(network, containerName(chatId), ["--alias", AGENT_NETWORK_ALIAS]);
+  }
+
+  private async connectContainer(network: string, container: string, options: string[] = []): Promise<void> {
     const connected = await runProcess(
       "docker",
-      ["network", "connect", "--alias", AGENT_NETWORK_ALIAS, network, containerName(chatId)],
+      ["network", "connect", ...options, network, container],
       { timeoutMs: 30_000 },
     );
     if (connected.exitCode === 0) return;
     if (connected.stderr.includes("already exists") || connected.stderr.includes("already connected")) return;
-    throw new Error(`Could not attach the chat container to the browser network: ${connected.stderr.trim().slice(0, 200)}`);
+    throw new Error(`Could not attach ${container} to the browser network: ${connected.stderr.trim().slice(0, 200)}`);
   }
 
   private async publishedEndpoint(container: string): Promise<string> {

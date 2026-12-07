@@ -188,3 +188,15 @@ describe("browser sidecar lifecycle", () => {
     expect(removed).toContain("network rm cloud-agent-net-old-1");
   });
 });
+
+describe("browser sidecar when the backend runs in a container", () => {
+  it("joins the chat network and reaches the controller by container name instead of a host port", async () => {
+    const handle = await new BrowserSidecar("backend-self").ensure("chat-in-container");
+    const calls = dockerCalls();
+
+    expect(calls.some(([, args]) =>
+      args.join(" ") === `network connect ${browserNetworkName("chat-in-container")} backend-self`)).toBe(true);
+    expect(runArguments()).not.toContain("--publish");
+    expect(handle.endpoint).toBe(`http://${browserContainerName("chat-in-container")}:4000`);
+  });
+});

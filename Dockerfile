@@ -29,6 +29,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile --prod
 COPY --from=build /app/dist ./dist
 COPY drizzle ./drizzle
+COPY docker/browser/seccomp.json ./docker/browser/seccomp.json
 
 USER node
 CMD ["sh", "-c", "node dist/server/db/migrate.js && node dist/server/index.js"]
