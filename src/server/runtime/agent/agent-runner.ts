@@ -143,7 +143,8 @@ function modelFor(id: string): Model<any> {
 
   const fallback = models.getModel("openrouter", "openrouter/auto") ?? models.getModels("openrouter")[0];
   if (!fallback) throw new Error("Pi does not have an OpenRouter model catalog");
-  return { ...fallback, id, name: id };
+  // The fallback's price belongs to another model (openrouter/auto is listed at -1 per token).
+  return { ...fallback, id, name: id, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
 }
 
 function zeroUsage() {
@@ -394,8 +395,10 @@ export async function executeRun(run: RunInput, relation: SessionRelation): Prom
       history.push(message);
       historyIds.push([message, view.id]);
     }
+    const catalogModel = modelFor(run.model);
     const model: Model<any> = {
-      ...modelFor(run.model),
+      ...catalogModel,
+      cost: (await modelCapabilities.costRatesFor(run.model)) ?? catalogModel.cost,
       input: capability.supportsImages ? ["text", "image"] : ["text"],
     };
     const vision = createRunVisionRouter({
