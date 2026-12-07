@@ -6,6 +6,10 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      # Dokploy writes DOCKER_CONFIG=/root/.docker into .env, which this user cannot read,
+      # so every docker call (and every sandbox command's output) carried a warning.
+      DOCKER_CONFIG: /home/node/.docker
     user: "1000:1000"
     # The host docker group, so the socket below is readable without root.
     group_add:
