@@ -244,9 +244,11 @@ export class BrowserSidecar {
   }
 
   private async connectContainer(network: string, container: string, options: string[] = []): Promise<void> {
+    // A negative priority keeps the container's existing default route, so its
+    // open connections (model streams, package downloads) survive the join.
     const connected = await runProcess(
       "docker",
-      ["network", "connect", ...options, network, container],
+      ["network", "connect", "--gw-priority", "-1", ...options, network, container],
       { timeoutMs: 30_000 },
     );
     if (connected.exitCode === 0) return;

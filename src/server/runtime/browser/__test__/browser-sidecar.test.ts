@@ -118,6 +118,8 @@ describe("browser sidecar lifecycle", () => {
     expect(connected?.[1]).toEqual([
       "network",
       "connect",
+      "--gw-priority",
+      "-1",
       "--alias",
       "workspace",
       browserNetworkName("chat-alias"),
@@ -195,7 +197,7 @@ describe("browser sidecar when the backend runs in a container", () => {
     const calls = dockerCalls();
 
     expect(calls.some(([, args]) =>
-      args.join(" ") === `network connect ${browserNetworkName("chat-in-container")} backend-self`)).toBe(true);
+      args.join(" ") === `network connect --gw-priority -1 ${browserNetworkName("chat-in-container")} backend-self`)).toBe(true);
     expect(runArguments()).not.toContain("--publish");
     expect(handle.endpoint).toBe(`http://${browserContainerName("chat-in-container")}:4000`);
   });
