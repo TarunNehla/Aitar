@@ -252,8 +252,11 @@ function toolBlocks(message: ToolResultMessage, toolArguments?: Record<string, u
   ];
 }
 
+export const CANCEL_GRACE_MS = 15_000;
+
 class ActiveRuns {
   private readonly agents = new Map<string, { agent: Agent; queuedMessageIds: string[] }>();
+  private readonly forceStops = new Map<string, () => void>();
 
   set(runId: string, agent: Agent) {
     this.agents.set(runId, { agent, queuedMessageIds: [] });
@@ -263,11 +266,21 @@ class ActiveRuns {
     this.agents.delete(runId);
   }
 
+  setForceStop(runId: string, stop: () => void) {
+    this.forceStops.set(runId, stop);
+  }
+
+  deleteForceStop(runId: string) {
+    this.forceStops.delete(runId);
+  }
+
+  /** Aborts the agent, then force-stops the run if it is stuck somewhere abort cannot reach. */
   cancel(runId: string): boolean {
     const active = this.agents.get(runId);
-    if (!active) return false;
-    active.agent.abort();
-    return true;
+    const forceStop = this.forceStops.get(runId);
+    active?.agent.abort();
+    if (forceStop) setTimeout(forceStop, CANCEL_GRACE_MS).unref();
+    return Boolean(active || forceStop);
   }
 
   has(runId: string): boolean {
@@ -289,7 +302,34 @@ class ActiveRuns {
 
 export const activeRuns = new ActiveRuns();
 
+const FORCED_STOP = Symbol("forced-stop");
+
 export async function executeRun(run: RunInput, relation: SessionRelation): Promise<void> {
+  let forceStop!: () => void;
+  const forced = new Promise<typeof FORCED_STOP>((resolve) => {
+    forceStop = () => resolve(FORCED_STOP);
+  });
+  activeRuns.setForceStop(run.id, forceStop);
+  try {
+    const completion = runToCompletion(run, relation);
+    // Once force-stopped, nobody awaits this anymore; a late failure must not become unhandled.
+    completion.catch(() => {});
+    const outcome = await Promise.race([completion, forced]);
+    if (outcome !== FORCED_STOP) return;
+
+    runnerLogger.warn({ runId: run.id, sessionId: run.sessionId }, "Run ignored cancellation; force-stopped");
+    activeRuns.delete(run.id);
+    await finishRun({ runId: run.id, status: "cancelled", error: "Stopped after the run stopped responding" });
+    await updateSessionEnvironment({ sessionId: relation.session.id, envStatus: "ready" });
+    // A fresh writer, because the run's own writer may be queued behind the stuck work.
+    const writer = new EventWriter(run.sessionId, run.id);
+    await writer.emit("run_completed", { status: "cancelled" });
+  } finally {
+    activeRuns.deleteForceStop(run.id);
+  }
+}
+
+async function runToCompletion(run: RunInput, relation: SessionRelation): Promise<void> {
   const startedAt = Date.now();
   const runLog = runnerLogger.child({
     runId: run.id,

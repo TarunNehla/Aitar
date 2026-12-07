@@ -618,7 +618,8 @@ export async function finishRun(input: {
       leaseExpiresAt: null,
       updatedAt: new Date(),
     })
-    .where(eq(runs.id, input.runId));
+    // The first terminal status wins, so a run that was force-stopped stays cancelled.
+    .where(and(eq(runs.id, input.runId), inArray(runs.status, [...activeRunStatuses])));
 }
 
 export async function getRun(runId: string) {
