@@ -116,6 +116,13 @@ const liveOutputLimit = 100_000;
 const workspaceRoot = "/workspace";
 const repositoryRootLabel = "repository";
 
+const starterPrompts = [
+  { label: "Explain this codebase", text: "Explain how this codebase is organized and where the main entry points are." },
+  { label: "Find and fix a bug", text: "Find a bug in this repository, fix it, and add a test that covers it." },
+  { label: "Add missing tests", text: "Find the least-tested module and add tests for it." },
+  { label: "Update dependencies", text: "Update outdated dependencies, run the tests, and fix anything that breaks." },
+];
+
 
 /** Container paths are an implementation detail, so the thread shows repository-relative ones. */
 function repositoryPath(value: string): string {
@@ -772,6 +779,7 @@ function Console({
     createdAt: string;
   } | null>(null);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+  const [starterDraft, setStarterDraft] = useState<{ text: string; key: number } | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
   const messagesRef = useRef<HTMLDivElement>(null);
   const titledSessionsRef = useRef(new Set<string>());
@@ -1269,6 +1277,18 @@ function Console({
                   </div>
                   <h2>What should the agent build?</h2>
                   <p>The agent can inspect files, edit code, run commands, and test its work.</p>
+                  <div className="starter-prompts" role="group" aria-label="Starter prompts">
+                    {starterPrompts.map((prompt) => (
+                      <button
+                        className="starter-prompt"
+                        type="button"
+                        key={prompt.label}
+                        onClick={() => setStarterDraft({ text: prompt.text, key: Date.now() })}
+                      >
+                        {prompt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -1332,6 +1352,7 @@ function Console({
             <Composer
               sessionId={detail.session.id}
               working={Boolean(activeRun)}
+              starterDraft={starterDraft}
               model={detail.session.defaultModel}
               // Resolved, not raw: a stored level the model no longer accepts is what the
               // run will clamp anyway, so the select has to show the level that will be used.
@@ -1741,6 +1762,7 @@ function ModelSelect({
 function Composer({
   sessionId,
   working,
+  starterDraft,
   model,
   thinkingLevel,
   onModelChange,
@@ -1749,6 +1771,7 @@ function Composer({
 }: {
   sessionId: string;
   working: boolean;
+  starterDraft: { text: string; key: number } | null;
   model: string;
   thinkingLevel: ThinkingLevel;
   onModelChange: (next: { model: string; thinkingLevel: ThinkingLevel }) => void;
@@ -1768,6 +1791,12 @@ function Composer({
   useEffect(() => {
     warmSent.current = false;
   }, [sessionId]);
+
+  useEffect(() => {
+    if (!starterDraft) return;
+    setText(starterDraft.text);
+    inputRef.current?.focus();
+  }, [starterDraft]);
 
   useEffect(() => {
     if (!draft || warmSent.current) return;

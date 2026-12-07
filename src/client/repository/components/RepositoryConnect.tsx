@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { api } from "../../lib/api";
 import { describeSetupError } from "../repository";
 import { Dialog } from "../../components/Dialog";
@@ -22,6 +22,11 @@ const sourceLabels: Record<Source, string> = {
   public: "Open public repository URL",
 };
 
+const sourceDetails: Record<Source, string> = {
+  github: "Pick a repository the Aitar app can access",
+  public: "Paste the URL of any public Git repository",
+};
+
 export function RepositoryConnect({
   variant,
   defaultModel,
@@ -41,6 +46,7 @@ export function RepositoryConnect({
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState<string | null>(null);
   const [connectError, setConnectError] = useState<string | null>(null);
+  const choiceId = useId();
 
   async function connectGithubRepository(input: {
     installation: GitHubInstallation;
@@ -85,12 +91,22 @@ export function RepositoryConnect({
   const choices: ReactNode = (
     <div className="source-choices">
       {sources.map((entry) => (
-        <button className="source-choice" key={entry} type="button" onClick={() => setSource(entry)}>
+        <button
+          className="source-choice"
+          key={entry}
+          type="button"
+          aria-labelledby={`${choiceId}-${entry}-label`}
+          aria-describedby={`${choiceId}-${entry}-detail`}
+          onClick={() => setSource(entry)}
+        >
           <span className="source-choice-mark">
             {entry === "github" ? <ProviderIcon provider="github" size={20} /> : <Icon name="globe" size={20} />}
           </span>
-          <span className="source-choice-label">{sourceLabels[entry]}</span>
-          <Icon name="chevron-right" size={16} />
+          <span className="source-choice-text">
+            <span className="source-choice-label" id={`${choiceId}-${entry}-label`}>{sourceLabels[entry]}</span>
+            <span className="source-choice-detail" id={`${choiceId}-${entry}-detail`}>{sourceDetails[entry]}</span>
+          </span>
+          <Icon name="arrow-right" size={16} />
         </button>
       ))}
       {error && <div className="form-error">{error}</div>}
@@ -136,7 +152,10 @@ export function RepositoryConnect({
               <Icon name="arrow-left" size={16} />
             </button>
           )}
-          <h1>{source === null ? onboardingQuestion : sourceLabels[source]}</h1>
+          <div className="onboarding-heading">
+            <h1>{source === null ? onboardingQuestion : sourceLabels[source]}</h1>
+            {source === null && <p>Aitar opens the repository in a private cloud workspace</p>}
+          </div>
         </header>
         <div className="repository-connect">{body}</div>
       </section>
