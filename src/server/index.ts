@@ -1,78 +1,56 @@
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import express from "express";
 import { createApi } from "./api.js";
+import { config } from "./config.js";
+import { logger, errorForLog } from "./logger.js";
 import { closeDatabase } from "./db/client.js";
 import { recoverStaleRuns } from "./db/store.js";
-import { config } from "./config.js";
-import { errorForLog, logger } from "./logger.js";
 import { ensureAskpassHelper } from "./runtime/workspace/git-credentials.js";
-import { environmentReaper } from "./runtime/workspace/environment-reaper.js";
 import { browserSidecar } from "./runtime/browser/browser-sidecar.js";
 import { browserSessions } from "./runtime/browser/browser-session.js";
+import { environmentReaper } from "./runtime/workspace/environment-reaper.js";
 
-const app = createApi();
-const currentDirectory = dirname(fileURLToPath(import.meta.url));
-const clientDirectory = join(currentDirectory, "../client");
-
-if (config.NODE_ENV === "production" && existsSync(clientDirectory)) {
-  app.use(express.static(clientDirectory));
-  app.get("*splat", (_request, response) => response.sendFile(join(clientDirectory, "index.html")));
-}
-
-const server = app.listen(config.PORT, () => {
-  void ensureAskpassHelper()
-    .then(() => recoverStaleRuns())
-    .then(() => browserSidecar.sweepOrphans())
-    .then(() => {
-      environmentReaper.start();
-      browserSessions.startIdleReaper();
-      logger.info(
-        {
-          port: config.PORT,
-          environment: config.NODE_ENV,
-          maxContainerSlots: config.MAX_CONTAINER_SLOTS,
-          defaultModel: config.OPENROUTER_MODEL,
-          inferenceProviders: config.OPENROUTER_PROVIDERS,
-          allowProviderFallbacks: config.OPENROUTER_ALLOW_FALLBACKS,
-        },
-        "Cloud Agents API started",
-      );
-    })
-    .catch((error) => {
-      logger.fatal({ error: errorForLog(error) }, "Startup failed");
-      void shutdown("startup_failure", 1);
+async function boot() {
+  await ensureAskpassHelper();
+  await recoverStaleRuns();
+  await browserSidecar.sweepOrphans();
+  const server = createApi();
+  if (config.NODE_ENV === "production") {
+    const root = fileURLToPath(new URL("../client/", import.meta.url));
+    server.use(
+      "/assets",
+      express.static(resolve(root, "assets"), { immutable: true, maxAge: "1y", fallthrough: false }),
+    );
+    server.use(express.static(root, { index: false }));
+    server.get("/{*page}", (_, res) => {
+      res.set("Cache-Control", "no-store").sendFile(resolve(root, "index.html"));
     });
-});
-
-let shuttingDown = false;
-
-async function shutdown(reason: string, exitCode = 0) {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  logger.info({ reason }, "Backend shutdown started");
-  environmentReaper.stop();
-  browserSessions.stopIdleReaper();
-  server.close();
-  try {
-    await closeDatabase();
-    logger.info("Backend shutdown completed");
-  } catch (error) {
-    logger.error({ error: errorForLog(error) }, "Database shutdown failed");
-    exitCode = 1;
   }
-  logger.flush();
-  process.exit(exitCode);
+  const listener = server.listen(config.PORT, () => {
+    environmentReaper.start();
+    browserSessions.startIdleReaper();
+    logger.info({ port: config.PORT }, "Aitar ready");
+  });
+  let stopping = false;
+  function stop() {
+    if (stopping) return;
+    stopping = true;
+    environmentReaper.stop();
+    browserSessions.stopIdleReaper();
+    const timer = setTimeout(() => process.exit(1), 15000);
+    timer.unref();
+    listener.close(() => {
+      void closeDatabase().then(
+        () => process.exit(0),
+        () => process.exit(1),
+      );
+    });
+  }
+  process.once("SIGTERM", stop);
+  process.once("SIGINT", stop);
 }
-
-process.once("SIGINT", () => void shutdown("SIGINT"));
-process.once("SIGTERM", () => void shutdown("SIGTERM"));
-process.once("uncaughtException", (error) => {
-  logger.fatal({ error: errorForLog(error) }, "Uncaught exception");
-  void shutdown("uncaught_exception", 1);
-});
-process.once("unhandledRejection", (error) => {
-  logger.fatal({ error: errorForLog(error) }, "Unhandled promise rejection");
-  void shutdown("unhandled_rejection", 1);
+boot().catch((err) => {
+  logger.fatal({ error: errorForLog(err) }, "Aitar failed to start");
+  process.exit(1);
 });

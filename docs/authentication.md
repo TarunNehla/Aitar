@@ -20,7 +20,7 @@ api.ts:188   app.all("/api/auth/*splat", toNodeHandler(auth))
 
 One wildcard mount creates ~30 endpoints — `/sign-in/social`, `/sign-up/email`, `/callback/google`, `/reset-password`, `/get-session`. None of those handlers are ours. `auth/auth.ts` only configures them.
 
-When sign-in breaks, the bug is in that config or in the provider's OAuth app settings. The only code we own on that path is the error-message mapping in `client/auth/auth-client.ts`.
+When sign-in breaks, the bug is in that config or in the provider's OAuth app settings. The client controls redirects and sign-in state in `src/client/Access.tsx`.
 
 ## Tables
 
@@ -42,7 +42,7 @@ Flags:  HttpOnly, SameSite=Lax, Secure (prod only), Path=/
 
 - The cookie carries **`token`**, not `id`. They are separate columns on purpose — an `id` leaking into a log is not a session hijack.
 - The HMAC suffix is verified before any DB query, so forged cookies are rejected without a round trip.
-- **HttpOnly means JS cannot read it.** No localStorage or sessionStorage is used anywhere in `src/client/`.
+- **HttpOnly means JS cannot read it.** Only drafts and model selections use tab storage. The client never stores authentication tokens there.
 - `client/lib/api.ts` uses bare `fetch()` — default `credentials: "same-origin"` attaches the cookie automatically. The frontend never handles the token.
 
 ### Expiry is a rolling window

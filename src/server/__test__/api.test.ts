@@ -82,11 +82,11 @@ vi.mock("../runtime/sandbox/sandbox.js", async () => {
   return { ...actual, sandbox: { ensureContainer } };
 });
 
+const startRun = vi.fn(async () => ({ message: { id: "message" }, run: ownedRun }));
 const createdSessions: Array<Record<string, unknown>> = [];
 
 vi.mock("../db/store.js", () => ({
-  listRepositories: async (ownerUserId: string) =>
-    ownerUserId === owner.id ? [ownedRepository] : [],
+  listRepositories: async (ownerUserId: string) => (ownerUserId === owner.id ? [ownedRepository] : []),
   getRepositoryForUser: async (repositoryId: string, userId: string) =>
     repositoryId === ownedRepository.id
       ? accessFor(ownedRepository, ownedRepository.ownerUserId, userId)
@@ -113,7 +113,7 @@ vi.mock("../db/store.js", () => ({
     createdSessions.push(input);
     return { ...ownedSession, ...input };
   },
-  createUserMessageAndRun: async () => ({ message: { id: "message" }, run: ownedRun }),
+  createUserMessageAndRun: startRun,
   createQueuedUserMessage: async () => ({ id: "message" }),
   deleteQueuedMessage: async () => undefined,
   findRepositoryByGithubId: async () => undefined,
@@ -130,13 +130,15 @@ vi.mock("../db/github-store.js", () => ({
   linkUserToGithubInstallation: async () => undefined,
   listGithubInstallationsForUser: async (userId: string) =>
     userId === owner.id
-      ? [{
-          installationId: 500,
-          accountLogin: "owner",
-          accountType: "User",
-          repositorySelection: "selected",
-          status: "active",
-        }]
+      ? [
+          {
+            installationId: 500,
+            accountLogin: "owner",
+            accountType: "User",
+            repositorySelection: "selected",
+            status: "active",
+          },
+        ]
       : [],
   upsertGithubInstallation: async () => ({ id: "installation" }),
 }));
@@ -237,6 +239,22 @@ describe("chat creation", () => {
     expect(ensureContainer).not.toHaveBeenCalled();
   });
 
+  it("never persists a run when coding slots are full", async () => {
+    currentUser = owner;
+    const { containerPool } = await import("../runtime/container-pool.js");
+    const acquire = vi.spyOn(containerPool, "acquire").mockReturnValueOnce(false);
+    try {
+      const response = await call("/api/sessions/" + ownedSession.id + "/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "hi" }),
+      });
+      expect(response.status).toBe(503);
+      expect(startRun).not.toHaveBeenCalled();
+    } finally {
+      acquire.mockRestore();
+    }
+  });
   it("eagerly warms checkout and container for a new chat", async () => {
     await createChat();
 

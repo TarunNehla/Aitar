@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, gt, inArray, ne } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
 import type { MessageView, SessionEvent } from "../../shared/contracts.js";
 import { asThinkingLevel, defaultThinkingLevelFor, type ThinkingLevel } from "../../shared/models.js";
 import { config } from "../config.js";
@@ -20,10 +21,7 @@ import {
 
 const activeRunStatuses = ["pending", "running", "cancelling"] as const;
 
-export type Access<T> =
-  | { status: "ok"; value: T }
-  | { status: "not_found" }
-  | { status: "forbidden" };
+export type Access<T> = { status: "ok"; value: T } | { status: "not_found" } | { status: "forbidden" };
 
 export type RepositoryRow = typeof repositories.$inferSelect;
 export type SessionRelation = { session: typeof chatSessions.$inferSelect; repository: RepositoryRow };
@@ -52,7 +50,8 @@ export async function createRepository(input: {
 }
 
 export async function assistantWorkspace(ownerUserId: string, assistantKey: string, name: string) {
-  const [workspace] = await db.insert(repositories)
+  const [workspace] = await db
+    .insert(repositories)
     .values({ ownerUserId, assistantKey, name, repositoryUrl: "" })
     .onConflictDoUpdate({ target: [repositories.ownerUserId, repositories.assistantKey], set: { name } })
     .returning();
@@ -123,11 +122,7 @@ export async function createSession(input: {
   return session;
 }
 
-export async function updateSessionModel(input: {
-  sessionId: string;
-  model: string;
-  thinkingLevel: ThinkingLevel;
-}) {
+export async function updateSessionModel(input: { sessionId: string; model: string; thinkingLevel: ThinkingLevel }) {
   const [session] = await db
     .update(chatSessions)
     .set({
@@ -290,79 +285,50 @@ export async function getArtifactForChat(artifactId: string, sessionId: string) 
   return artifact;
 }
 
-export async function createUserMessageAndRun(input: {
-  sessionId: string;
-  text: string;
-  model?: string;
-  thinkingLevel?: ThinkingLevel;
-  parentMessageId?: string | null;
-}) {
+/** Serialize the initial user turn and its run under the same session lock. */
+export async function createUserMessageAndRun({ sessionId, text }: { sessionId: string; text: string }) {
   return db.transaction(async (tx) => {
-    const [session] = await tx
-      .select()
-      .from(chatSessions)
-      .where(eq(chatSessions.id, input.sessionId))
-      .limit(1)
-      .for("update");
-
-    if (!session) {
-      throw new Error("Session not found");
-    }
-    if (session.envStatus === "evicting") throw new Error("This chat environment is being cleaned up");
-
-    const active = await tx
+    const row = eq(chatSessions.id, sessionId);
+    const [chat] = await tx.select().from(chatSessions).where(row).for("update");
+    if (!chat || chat.envStatus === "evicting") throw new Error("Session is unavailable");
+    const [busy] = await tx
       .select({ id: runs.id })
       .from(runs)
-      .where(
-        and(
-          eq(runs.sessionId, session.id),
-          inArray(runs.status, [...activeRunStatuses]),
-        ),
-      )
+      .where(and(eq(runs.sessionId, sessionId), inArray(runs.status, [...activeRunStatuses])))
       .limit(1);
-
-    if (active.length > 0) {
-      throw new Error("This chat already has an active run");
-    }
-
+    if (busy) throw new Error("Session has an active run");
+    const runId = randomUUID();
+    const now = new Date();
     const [message] = await tx
       .insert(messages)
-      .values({
-        sessionId: input.sessionId,
-        parentMessageId: input.parentMessageId ?? session.currentLeafMessageId,
-        role: "user",
-      })
+      .values({ sessionId, role: "user", runId, parentMessageId: chat.currentLeafMessageId })
       .returning();
-
-    await tx.insert(messageBlocks).values({
-      messageId: message.id,
-      position: 0,
-      type: "text",
-      text: input.text,
-      visibility: "both",
-    });
-
+    await tx
+      .insert(messageBlocks)
+      .values({ messageId: message.id, position: 0, visibility: "both", type: "text", text });
     const [run] = await tx
       .insert(runs)
       .values({
-        sessionId: input.sessionId,
+        id: runId,
         userMessageId: message.id,
+        sessionId,
         status: "running",
-        model: input.model ?? session.defaultModel,
-        thinkingLevel: input.thinkingLevel ?? asThinkingLevel(session.defaultThinkingLevel),
-        maxCostUsd: config.RUN_MAX_COST_USD,
+        startedAt: now,
+        model: chat.defaultModel,
+        thinkingLevel: asThinkingLevel(chat.defaultThinkingLevel),
         maxTurns: config.RUN_MAX_TURNS,
-        startedAt: new Date(),
+        maxCostUsd: config.RUN_MAX_COST_USD,
       })
       .returning();
-
-    await tx.update(messages).set({ runId: run.id }).where(eq(messages.id, message.id));
+    const title =
+      chat.title === "New session" && !chat.currentLeafMessageId
+        ? Array.from(text.trim().replace(/\s+/g, " ")).slice(0, 70).join("")
+        : chat.title;
     await tx
       .update(chatSessions)
-      .set({ currentLeafMessageId: message.id, lastActiveAt: new Date(), updatedAt: new Date() })
-      .where(eq(chatSessions.id, input.sessionId));
-
-    return { message, run };
+      .set({ title, lastActiveAt: now, updatedAt: now, currentLeafMessageId: message.id })
+      .where(row);
+    return { run, message };
   });
 }
 
@@ -370,12 +336,7 @@ export async function getActiveRunForSession(sessionId: string) {
   const [run] = await db
     .select()
     .from(runs)
-    .where(
-      and(
-        eq(runs.sessionId, sessionId),
-        inArray(runs.status, [...activeRunStatuses]),
-      ),
-    )
+    .where(and(eq(runs.sessionId, sessionId), inArray(runs.status, [...activeRunStatuses])))
     .orderBy(desc(runs.createdAt))
     .limit(1);
   return run;
@@ -469,57 +430,71 @@ export async function createAgentMessage(input: {
   });
 }
 
+/** A consistent view even if a tool finishes between the branch and block reads. */
 export async function getActiveBranchMessages(sessionId: string): Promise<MessageView[]> {
-  const session = await getSession(sessionId);
-  if (!session) return [];
-
-  const allMessages = await db
-    .select()
-    .from(messages)
-    .where(eq(messages.sessionId, sessionId))
-    .orderBy(asc(messages.createdAt));
-
-  const byId = new Map(allMessages.map((message) => [message.id, message]));
-  const branch = [];
-  let currentId = session.session.currentLeafMessageId;
-
-  while (currentId) {
-    const message = byId.get(currentId);
-    if (!message) break;
-    branch.push(message);
-    currentId = message.parentMessageId;
-  }
-  branch.reverse();
-
-  const queued = allMessages.filter((message) => message.status === "queued");
-  const visibleMessages = [...branch, ...queued];
-  const ids = visibleMessages.map((message) => message.id);
-  const blocks = ids.length
-    ? await db
+  return db.transaction(
+    async (tx) => {
+      const [chat] = await tx
+        .select({ leaf: chatSessions.currentLeafMessageId })
+        .from(chatSessions)
+        .where(eq(chatSessions.id, sessionId));
+      if (!chat) return [];
+      const rows = await tx
         .select()
+        .from(messages)
+        .where(eq(messages.sessionId, sessionId))
+        .orderBy(asc(messages.createdAt));
+      const timeline = new Map<string, MessageView>();
+      for (const { id, role, status, model, parentMessageId, createdAt } of rows) {
+        timeline.set(id, {
+          id,
+          role: role as MessageView["role"],
+          parentMessageId,
+          createdAt: createdAt.toISOString(),
+          status,
+          model,
+          blocks: [],
+        });
+      }
+      const visible = new Map<string, MessageView>();
+      let cursor = chat.leaf;
+      while (cursor && !visible.has(cursor)) {
+        const item = timeline.get(cursor);
+        if (!item) break;
+        visible.set(cursor, item);
+        cursor = item.parentMessageId;
+      }
+      const ordered = Array.from(visible.values()).reverse();
+      for (const item of timeline.values()) {
+        if (item.status === "queued" && !visible.has(item.id)) {
+          visible.set(item.id, item);
+          ordered.push(item);
+        }
+      }
+      if (!ordered.length) return [];
+      const blocks = await tx
+        .select({ block: messageBlocks })
         .from(messageBlocks)
-        .where(inArray(messageBlocks.messageId, ids))
-        .orderBy(asc(messageBlocks.position))
-    : [];
-
-  return visibleMessages.map((message) => ({
-    id: message.id,
-    parentMessageId: message.parentMessageId,
-    role: message.role as MessageView["role"],
-    status: message.status,
-    model: message.model,
-    createdAt: message.createdAt.toISOString(),
-    blocks: blocks
-      .filter((block) => block.messageId === message.id)
-      .map((block) => ({
-        id: block.id,
-        position: block.position,
-        type: block.type as MessageView["blocks"][number]["type"],
-        text: block.text,
-        data: block.data,
-        visibility: block.visibility as MessageView["blocks"][number]["visibility"],
-      })),
-  }));
+        .innerJoin(messages, eq(messages.id, messageBlocks.messageId))
+        .where(eq(messages.sessionId, sessionId))
+        .orderBy(asc(messageBlocks.position));
+      for (const { block } of blocks) {
+        const { id, position, type, text, data, visibility } = block;
+        visible
+          .get(block.messageId)
+          ?.blocks.push({
+            id,
+            position,
+            type: type as MessageView["blocks"][number]["type"],
+            text,
+            data,
+            visibility: visibility as MessageView["blocks"][number]["visibility"],
+          });
+      }
+      return ordered;
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 }
 
 export async function appendEvent(input: {
@@ -540,7 +515,17 @@ export async function appendEvent(input: {
     if (!counter) throw new Error("Session not found");
 
     const [created] = await tx<
-      [{ id: number; session_id: string; run_id: string | null; sequence: number; type: string; payload: Record<string, unknown>; created_at: Date | string }]
+      [
+        {
+          id: number;
+          session_id: string;
+          run_id: string | null;
+          sequence: number;
+          type: string;
+          payload: Record<string, unknown>;
+          created_at: Date | string;
+        },
+      ]
     >`
       INSERT INTO events (session_id, run_id, sequence, type, payload)
       VALUES (
@@ -643,7 +628,7 @@ export async function markRunCancelling(runId: string) {
   const [run] = await db
     .update(runs)
     .set({ status: "cancelling", updatedAt: new Date() })
-    .where(and(eq(runs.id, runId), ne(runs.status, "completed")))
+    .where(and(eq(runs.id, runId), inArray(runs.status, ["pending", "running"])))
     .returning();
   return run;
 }
@@ -817,4 +802,3 @@ export async function listArtifactsForUser(sessionId: string, userId: string) {
     .orderBy(desc(artifacts.createdAt))
     .then((rows) => rows.map((row) => row.artifact));
 }
-

@@ -63,8 +63,6 @@ const durableTools = new Set([
   "inspect_image",
 ]);
 
-import { assistantPrompt } from "../../../shared/assistants.js";
-
 const codingPrompt = [
   "You are a coding agent working inside an isolated container for one repository checkout.",
   "The repository is always at /workspace and every tool runs there.",
@@ -197,7 +195,9 @@ function toPiMessage(message: MessageView): AgentMessage | null {
       provider: "openrouter",
       model: message.model ?? config.OPENROUTER_MODEL,
       usage: zeroUsage(),
-      stopReason: (message.blocks.some((block) => block.type === "tool_call") ? "toolUse" : "stop") as AssistantMessage["stopReason"],
+      stopReason: (message.blocks.some((block) => block.type === "tool_call")
+        ? "toolUse"
+        : "stop") as AssistantMessage["stopReason"],
       timestamp,
     };
   }
@@ -386,29 +386,27 @@ async function runToCompletion(run: RunInput, relation: SessionRelation): Promis
   try {
     if (!config.OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY is not configured");
 
-    const assistant = relation.repository.assistantKey;
-    const systemPrompt = assistant ? assistantPrompt(assistant) : codingPrompt;
-    if (!assistant) {
-      await updateSessionEnvironment({ sessionId: relation.session.id, envStatus: "starting" });
-      const checkout = await withRepositoryGitAccess({ repository: relation.repository }, (gitEnvironment) =>
-        workspaceManager.ensureChatCheckout({
-          chatId: relation.session.id,
-          repositoryId: relation.repository.id,
-          repositoryUrl: relation.repository.repositoryUrl,
-          baseBranch: relation.session.baseBranch,
-          baseCommit: relation.session.baseCommit,
-          headCommit: relation.session.headCommit,
-          gitEnvironment,
-        }),
-      );
-      repositoryPath = checkout.repository;
-      await updateSessionEnvironment({
-        sessionId: relation.session.id,
-        envStatus: "ready",
-        baseCommit: checkout.baseCommit,
-        headCommit: checkout.headCommit,
-      });
-    }
+    if (relation.repository.assistantKey) throw new Error("Expected a coding session");
+    const systemPrompt = codingPrompt;
+    await updateSessionEnvironment({ sessionId: relation.session.id, envStatus: "starting" });
+    const checkout = await withRepositoryGitAccess({ repository: relation.repository }, (gitEnvironment) =>
+      workspaceManager.ensureChatCheckout({
+        chatId: relation.session.id,
+        repositoryId: relation.repository.id,
+        repositoryUrl: relation.repository.repositoryUrl,
+        baseBranch: relation.session.baseBranch,
+        baseCommit: relation.session.baseCommit,
+        headCommit: relation.session.headCommit,
+        gitEnvironment,
+      }),
+    );
+    repositoryPath = checkout.repository;
+    await updateSessionEnvironment({
+      sessionId: relation.session.id,
+      envStatus: "ready",
+      baseCommit: checkout.baseCommit,
+      headCommit: checkout.headCommit,
+    });
 
     const capability = await modelCapabilities.capabilityOf(run.model);
     const contextWindow = await resolveContextWindow(run.model);
@@ -455,7 +453,7 @@ async function runToCompletion(run: RunInput, relation: SessionRelation): Promis
       apiKey: () => config.OPENROUTER_API_KEY,
       onPayload: applyProviderRouting,
     });
-    const tools = assistant ? [] : createAgentTools({
+    const tools = createAgentTools({
       chatId: relation.session.id,
       repositoryPath,
       sessionId: run.sessionId,
@@ -473,7 +471,6 @@ async function runToCompletion(run: RunInput, relation: SessionRelation): Promis
       systemPrompt: () => systemPrompt,
       tools: () => tools,
       environment: async () => {
-        if (assistant) return "Conversation only";
         const current = await getSession(relation.session.id);
         return environmentDescription(current?.session ?? relation.session, relation.repository.name);
       },
@@ -716,12 +713,13 @@ async function handleAgentEvent(input: {
     const durable = durableTools.has(event.toolName);
     const safeArguments = safeToolArguments(event.toolName, event.args);
     input.toolArgumentsByCall.set(event.toolCallId, safeArguments);
-    if (durable) await startToolExecution({
-      runId: run.id,
-      callId: event.toolCallId,
-      toolName: event.toolName,
-      arguments: safeArguments,
-    });
+    if (durable)
+      await startToolExecution({
+        runId: run.id,
+        callId: event.toolCallId,
+        toolName: event.toolName,
+        arguments: safeArguments,
+      });
     const payload = {
       callId: event.toolCallId,
       toolName: event.toolName,
@@ -748,13 +746,14 @@ async function handleAgentEvent(input: {
     };
     if (event.isError) runnerLogger.warn(toolLogData, "Agent tool failed");
     else runnerLogger.info(toolLogData, "Agent tool completed");
-    if (durable) await finishToolExecution({
-      runId: run.id,
-      callId: event.toolCallId,
-      status: event.isError ? "failed" : "completed",
-      result: { summary: summary.text, ...summary.data },
-      exitCode: typeof summary.data.exitCode === "number" ? summary.data.exitCode : undefined,
-    });
+    if (durable)
+      await finishToolExecution({
+        runId: run.id,
+        callId: event.toolCallId,
+        status: event.isError ? "failed" : "completed",
+        result: { summary: summary.text, ...summary.data },
+        exitCode: typeof summary.data.exitCode === "number" ? summary.data.exitCode : undefined,
+      });
     const payload = {
       callId: event.toolCallId,
       toolName: event.toolName,

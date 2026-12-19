@@ -4,9 +4,9 @@ Start with a question, draft, plan or second opinion. Select a model such as Gro
 
 Everyday assistants use the same authenticated chat history, streaming and run budgets as coding sessions. Each assistant has a per-user workspace identified by a non-null assistant key. These conversations have no external tools, Git checkout or Docker allocation. Migration 0004 leaves existing repositories unchanged.
 
-Choose **New repository** for coding. Each coding chat owns an independent checkout and sandbox environment.
+Choose **Code** for coding. Each coding chat owns an independent checkout and sandbox environment.
 
-Pi Agent Core runs the agent loop.
+Pi Agent Core runs coding tasks. Everyday assistants use the streaming OpenRouter adapter without the coding agent.
 
 OpenRouter provides the language model.
 
@@ -14,7 +14,7 @@ Neon Postgres stores sessions, messages, runs, tools, events, checkpoints, and p
 
 Docker isolates repository commands.
 
-## V0 features
+## Features
 
 - Google, GitHub, and optional email and password sign-in, with verified email and password reset.
 - Persistent repositories and chat sessions.
@@ -30,7 +30,7 @@ Docker isolates repository commands.
 - One detached-HEAD local clone per chat, created the first time the agent needs the repository.
 - Git checkpoint commits at the end of each run.
 - Diffs generated from Git on demand instead of stored patch artifacts.
-- Safe Postgres run claiming with `FOR UPDATE SKIP LOCKED`.
+- Postgres session locking keeps concurrent submissions from starting two runs.
 - Run cancellation, token totals, model cost, and worker leases.
 
 ## Requirements
@@ -150,7 +150,11 @@ A pinned provider that does not serve the selected model fails the request inste
 
 Each run logs the routing it used under `providerRouting`.
 
-## Context compaction
+## Conversation context
+
+Everyday chat sends recent complete turns within a conservative byte budget. Full transcripts stay in Postgres. Older messages outside the budget are excluded from inference.
+
+### Coding context compaction
 
 A long chat outgrows the model context window. Before every model request the backend estimates the whole context it is about to send, including the system prompt, tool definitions, attachments and any earlier summary, and compacts first when that estimate reaches the limit.
 
@@ -173,7 +177,7 @@ The transcript itself is never rewritten. Messages stay in Postgres and the cons
 
 Every screen follows [`docs/ui-guidelines.md`](docs/ui-guidelines.md): minimal text, one clear heading, one obvious primary action, and meaningful icons. Read it before adding a screen or writing user-facing copy.
 
-The design system it builds on is documented in [`src/client/design-system/README.md`](src/client/design-system/README.md).
+The client uses React, Lucide, native dialogs and a single stylesheet in `src/client/styles.css`.
 
 ## Authentication
 
