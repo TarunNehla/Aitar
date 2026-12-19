@@ -1,10 +1,10 @@
-# Cloud Agents V0
+# Aitar
 
-Cloud Agents is a browser-based coding agent.
+Start with a question, draft, plan or second opinion. Select a model such as Grok 4.7 or use the server default. A guest draft stays in session storage in that tab until the chat opens. Review it in the composer before sending.
 
-It keeps ongoing chats connected to repositories.
+Everyday assistants use the same authenticated chat history, streaming and run budgets as coding sessions. Each assistant has a per-user workspace identified by a non-null assistant key. These conversations have no external tools, Git checkout or Docker allocation. Migration 0004 leaves existing repositories unchanged.
 
-Each chat owns an independent checkout and sandbox environment.
+Choose **New repository** for coding. Each coding chat owns an independent checkout and sandbox environment.
 
 Pi Agent Core runs the agent loop.
 

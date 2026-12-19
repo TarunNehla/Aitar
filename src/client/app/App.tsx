@@ -12,7 +12,8 @@ import {
 } from "../auth/auth-client";
 import { readAuthEntry, signInEntry } from "../auth/auth-flow";
 import { AuthScreen } from "../auth/components/AuthScreen";
-import { LandingPage } from "../landing/LandingPage";
+import { assistants, type AssistantId } from "../../shared/assistants";
+import { LandingPage, TaskDesk, draftKey, readDraft } from "../landing/LandingPage";
 import { Dialog } from "../components/Dialog";
 import { Icon, type IconName } from "../components/Icon";
 import { RepositoryConnect } from "../repository/components/RepositoryConnect";
@@ -29,6 +30,7 @@ import {
 } from "../../shared/models";
 
 interface Repository {
+  assistantKey?: AssistantId;
   id: string;
   name: string;
   repositoryUrl: string;
@@ -736,7 +738,10 @@ export function App() {
   if (!session?.user) {
     if (!authMethods) return <LoadingScreen label="Opening Aitar" detail="Loading sign-in options" />;
     if (!showAuth) return <LandingPage onGetStarted={() => setShowAuth(true)} />;
-    return <AuthScreen entry={entry} emailPassword={authMethods.emailPassword} />;
+    return <>
+      <button className="ghost-button back-home" onClick={() => setShowAuth(false)}>← {readDraft() ? "Edit draft" : "Home"}</button>
+      <AuthScreen entry={entry} emailPassword={authMethods.emailPassword} />
+    </>;
   }
 
   return (
@@ -779,8 +784,12 @@ function Console({
     createdAt: string;
   } | null>(null);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
-  const [starterDraft, setStarterDraft] = useState<{ text: string; key: number } | null>(null);
-  const [setupOpen, setSetupOpen] = useState(false);
+  const [starterDraft, setStarterDraft] = useState<{ sessionId: string; text: string; key: number } | null>(null);
+  const [setupOpen, setSetupOpen] = useState(() => installationConnected || sessionStorage.getItem("aitar.code") === "1");
+  const [menu, setMenu] = useState(false);
+  const [creating, setCreating] = useState(false);
+  useEffect(() => { sessionStorage.removeItem("aitar.code"); }, []);
+  useEffect(() => { setMenu(false); }, [selectedId]);
   const messagesRef = useRef<HTMLDivElement>(null);
   const titledSessionsRef = useRef(new Set<string>());
   const shouldFollowMessagesRef = useRef(true);
@@ -795,7 +804,7 @@ function Console({
   const loadSessions = useCallback(async () => {
     const result = await api<{ sessions: SessionListItem[] }>("/api/sessions");
     setSessions(result.sessions);
-    setSelectedId((current) => current ?? result.sessions[0]?.session.id ?? null);
+    setSelectedId((current) => current ?? (readDraft() ? null : result.sessions[0]?.session.id ?? null));
     return result.sessions;
   }, []);
 
@@ -1136,19 +1145,10 @@ function Console({
     return <LoadingScreen label="Opening Aitar" detail={detail} />;
   }
 
-  if (repositories.length === 0) {
-    return (
-      <RepositoryConnect
-        variant="page"
-        error={installationError ?? error}
-        installationNotice={installationNotice}
-        onCreated={openSession}
-      />
-    );
-  }
-
+  const assistant = selectedItem?.repository.assistantKey;
   return (
-    <div className="app-shell">
+    <div className={menu ? "app-shell menu-open" : "app-shell"}>
+      <button className="ghost-button mobile-menu" onClick={() => setMenu(!menu)}>{menu ? "Close" : "☰ Chats"}</button>
       <aside className="sidebar">
         <div className="brand">
           <img className="brand-logo" src="/logo.png" alt="Aitar" />
@@ -1184,7 +1184,7 @@ function Console({
                     key={item.session.id}
                     title={item.session.title}
                     aria-current={item.session.id === selectedId}
-                    onClick={() => setSelectedId(item.session.id)}
+                    onClick={() => { setMenu(false); setSelectedId(item.session.id); }}
                   >
                     <span className="session-name">{item.session.title}</span>
                     {activity && <small className="session-activity">{activity}</small>}
@@ -1196,7 +1196,11 @@ function Console({
         </div>
 
         <div className="sidebar-actions">
-          {selectedItem && (
+          <button className="primary-button" onClick={() => {
+            setSelectedId(null);
+            setMenu(false);
+          }}>+ New chat</button>
+          {selectedItem && !assistant && (
             <button
               className="new-session"
               onClick={async () => {
@@ -1218,7 +1222,7 @@ function Console({
               New session
             </button>
           )}
-          <button className="primary-button" onClick={() => setSetupOpen(true)}>
+          <button className="ghost-button" onClick={() => { setMenu(false); setSetupOpen(true); }}>
             <Icon name="folder-git-2" size={16} />
             New repository
           </button>
@@ -1230,13 +1234,22 @@ function Console({
         {sessionView === "loading" && <ConversationLoading />}
 
         {sessionView === "empty" && (
-          <div className="conversation-state">
-            <div className="empty-icon">
-              <Icon name="message-square" size={20} />
-            </div>
-            <h2>No session open</h2>
-            <p>Pick a session from the sidebar, or start a new one</p>
-          </div>
+          <TaskDesk busy={creating} onCode={() => setSetupOpen(true)} onStart={async task => {
+            setCreating(true);
+            setError(null);
+            try {
+              const result = await api<{ session: { id: string } }>("/api/assistant-chats", {
+                method: "POST", body: JSON.stringify({ assistant: task.assistant, model: task.model || undefined }),
+              });
+              await openSession(result.session.id);
+              setStarterDraft({ sessionId: result.session.id, key: Date.now(), text: task.text });
+              sessionStorage.removeItem(draftKey);
+            } catch (reason) {
+              setError(String(reason));
+            } finally {
+              setCreating(false);
+            }
+          }} />
         )}
 
         {sessionView === "error" && (
@@ -1275,6 +1288,10 @@ function Console({
                   <div className="empty-icon">
                     <Icon name="sparkles" size={20} />
                   </div>
+                  {assistant ? <>
+                    <h2>{assistants[assistant].name}</h2>
+                    <p>{assistants[assistant].example}</p>
+                  </> : <>
                   <h2>What should the agent build?</h2>
                   <p>The agent can inspect files, edit code, run commands, and test its work.</p>
                   <div className="starter-prompts" role="group" aria-label="Starter prompts">
@@ -1283,12 +1300,13 @@ function Console({
                         className="starter-prompt"
                         type="button"
                         key={prompt.label}
-                        onClick={() => setStarterDraft({ text: prompt.text, key: Date.now() })}
+                        onClick={() => setStarterDraft({ sessionId: detail.session.id, text: prompt.text, key: Date.now() })}
                       >
                         {prompt.label}
                       </button>
                     ))}
                   </div>
+                  </>}
                 </div>
               )}
 
@@ -1352,7 +1370,8 @@ function Console({
             <Composer
               sessionId={detail.session.id}
               working={Boolean(activeRun)}
-              starterDraft={starterDraft}
+              key={detail.session.id}
+              starterDraft={starterDraft?.sessionId === detail.session.id ? starterDraft : null}
               model={detail.session.defaultModel}
               // Resolved, not raw: a stored level the model no longer accepts is what the
               // run will clamp anyway, so the select has to show the level that will be used.
@@ -1376,6 +1395,7 @@ function Console({
               } : undefined}
               onSend={async (text) => {
                 const sessionId = detail.session.id;
+                setStarterDraft(null);
                 const pendingId = crypto.randomUUID();
                 setError(null);
                 shouldFollowMessagesRef.current = true;
@@ -1842,7 +1862,7 @@ function Composer({
               event.currentTarget.form?.requestSubmit();
             }
           }}
-          placeholder={working ? "Send guidance while the agent works…" : "Describe the change you want…"}
+          placeholder={working ? "Send guidance while the agent works…" : "Message Aitar…"}
           rows={1}
         />
         <div className="composer-actions">

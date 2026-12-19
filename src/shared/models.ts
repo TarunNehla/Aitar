@@ -20,6 +20,12 @@ export interface ModelOption {
 
 export const modelCatalog: readonly ModelOption[] = [
   {
+    id: "x-ai/grok-4.7",
+    label: "Grok 4.7",
+    thinking: ["medium"],
+    defaultThinking: "medium",
+  },
+  {
     id: "z-ai/glm-5.3",
     label: "GLM 5.3",
     thinking: ["low", "high", "max"],

@@ -51,6 +51,14 @@ export async function createRepository(input: {
   return repository;
 }
 
+export async function assistantWorkspace(ownerUserId: string, assistantKey: string, name: string) {
+  const [workspace] = await db.insert(repositories)
+    .values({ ownerUserId, assistantKey, name, repositoryUrl: "" })
+    .onConflictDoUpdate({ target: [repositories.ownerUserId, repositories.assistantKey], set: { name } })
+    .returning();
+  return workspace;
+}
+
 export async function listRepositories(ownerUserId: string) {
   return db
     .select()

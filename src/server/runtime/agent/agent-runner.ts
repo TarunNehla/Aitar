@@ -63,7 +63,9 @@ const durableTools = new Set([
   "inspect_image",
 ]);
 
-const systemPrompt = [
+import { assistantPrompt } from "../../../shared/assistants.js";
+
+const codingPrompt = [
   "You are a coding agent working inside an isolated container for one repository checkout.",
   "The repository is always at /workspace and every tool runs there.",
   "",
@@ -384,25 +386,29 @@ async function runToCompletion(run: RunInput, relation: SessionRelation): Promis
   try {
     if (!config.OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY is not configured");
 
-    await updateSessionEnvironment({ sessionId: relation.session.id, envStatus: "starting" });
-    const checkout = await withRepositoryGitAccess({ repository: relation.repository }, (gitEnvironment) =>
-      workspaceManager.ensureChatCheckout({
-        chatId: relation.session.id,
-        repositoryId: relation.repository.id,
-        repositoryUrl: relation.repository.repositoryUrl,
-        baseBranch: relation.session.baseBranch,
-        baseCommit: relation.session.baseCommit,
-        headCommit: relation.session.headCommit,
-        gitEnvironment,
-      }),
-    );
-    repositoryPath = checkout.repository;
-    await updateSessionEnvironment({
-      sessionId: relation.session.id,
-      envStatus: "ready",
-      baseCommit: checkout.baseCommit,
-      headCommit: checkout.headCommit,
-    });
+    const assistant = relation.repository.assistantKey;
+    const systemPrompt = assistant ? assistantPrompt(assistant) : codingPrompt;
+    if (!assistant) {
+      await updateSessionEnvironment({ sessionId: relation.session.id, envStatus: "starting" });
+      const checkout = await withRepositoryGitAccess({ repository: relation.repository }, (gitEnvironment) =>
+        workspaceManager.ensureChatCheckout({
+          chatId: relation.session.id,
+          repositoryId: relation.repository.id,
+          repositoryUrl: relation.repository.repositoryUrl,
+          baseBranch: relation.session.baseBranch,
+          baseCommit: relation.session.baseCommit,
+          headCommit: relation.session.headCommit,
+          gitEnvironment,
+        }),
+      );
+      repositoryPath = checkout.repository;
+      await updateSessionEnvironment({
+        sessionId: relation.session.id,
+        envStatus: "ready",
+        baseCommit: checkout.baseCommit,
+        headCommit: checkout.headCommit,
+      });
+    }
 
     const capability = await modelCapabilities.capabilityOf(run.model);
     const contextWindow = await resolveContextWindow(run.model);
@@ -449,7 +455,7 @@ async function runToCompletion(run: RunInput, relation: SessionRelation): Promis
       apiKey: () => config.OPENROUTER_API_KEY,
       onPayload: applyProviderRouting,
     });
-    const tools = createAgentTools({
+    const tools = assistant ? [] : createAgentTools({
       chatId: relation.session.id,
       repositoryPath,
       sessionId: run.sessionId,
@@ -467,6 +473,7 @@ async function runToCompletion(run: RunInput, relation: SessionRelation): Promis
       systemPrompt: () => systemPrompt,
       tools: () => tools,
       environment: async () => {
+        if (assistant) return "Conversation only";
         const current = await getSession(relation.session.id);
         return environmentDescription(current?.session ?? relation.session, relation.repository.name);
       },

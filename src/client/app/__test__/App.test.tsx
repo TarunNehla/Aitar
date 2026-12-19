@@ -192,6 +192,7 @@ function toolMessage(id: string, toolName: string, data: Record<string, unknown>
 const { App } = await import("../App");
 
 beforeEach(() => {
+  sessionStorage.clear();
   window.history.replaceState({}, "", "/");
   sessions = [newSession()];
   sessionMessages = [];
@@ -222,15 +223,41 @@ describe("authenticated application state", () => {
   it("shows the landing page when there is no session and transitions to sign-in", () => {
     render(<App />);
 
-    expect(screen.getByText(/A coding agent that works in the cloud/i)).toBeDefined();
-    expect(screen.getByText(/From request to pull request/i)).toBeDefined();
-    expect(screen.getByText(/Tests changes in a real browser/i)).toBeDefined();
+    expect(screen.getByText(/What’s on your mind/i)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Writer" }));
+    fireEvent.change(screen.getByLabelText("Your task"), { target: { value: "Draft an invitation" } });
     expect(screen.getAllByRole("button", { name: /Get started/i }).length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getAllByRole("button", { name: /Get started/i })[0]);
     expect(screen.getByText("Sign in to continue")).toBeDefined();
+    expect(JSON.parse(sessionStorage.getItem("aitar.pending")!)).toMatchObject({
+      assistant: "writer", text: "Draft an invitation",
+    });
     expect(screen.getByText("Continue with Google")).toBeDefined();
     expect(screen.getByText("Continue with GitHub")).toBeDefined();
+  });
+
+  it("restores a draft after login without sending it or requiring a repository", async () => {
+    sessionStorage.setItem("aitar.pending", JSON.stringify({ assistant: "planner", model: "x-ai/grok-4.7", text: "Launch plan" }));
+    sessions = [];
+    apiMock.mockImplementation(async (path: string, options?: RequestInit) => {
+      if (path === "/api/repositories") return { repositories: [] };
+      if (path === "/api/assistant-chats") {
+        const item = newSession();
+        Object.assign(item.repository = { ...item.repository }, { assistantKey: "planner", name: "Planner" });
+        sessions = [item];
+        return item;
+      }
+      return respond(path, options);
+    });
+    sessionState = { data: { user: { id: "u", name: "Ada", image: null, email: "ada@example.com" } }, isPending: false };
+    render(<App />);
+    expect(await screen.findByDisplayValue("Launch plan")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: /Open chat/ }));
+    await openComposer();
+    expect(screen.getByDisplayValue("Launch plan")).toBeDefined();
+    expect(apiMock.mock.calls.some(([path]) => path.endsWith("/messages"))).toBe(false);
+    expect(sessionStorage.getItem("aitar.pending")).toBeNull();
   });
 
   it("surfaces an OAuth error from the callback", () => {

@@ -104,6 +104,10 @@ vi.mock("../db/store.js", () => ({
   listPullRequests: async () => [],
   getActiveRunForSession: async () => undefined,
   listEvents: async () => [],
+  assistantWorkspace: async (userId: string, assistantKey: string) => {
+    expect(userId).toBe(owner.id);
+    return { ...ownedRepository, assistantKey };
+  },
   createRepository: async () => ownedRepository,
   createSession: async (input: Record<string, unknown>) => {
     createdSessions.push(input);
@@ -218,6 +222,19 @@ describe("chat creation", () => {
     expect(createdSessions[0]).toMatchObject({ repositoryId: ownedRepository.id, baseBranch: "main" });
     expect(Object.keys(createdSessions[0])).not.toContain("branchName");
     expect(Object.keys(createdSessions[0])).not.toContain("publishedBranch");
+  });
+
+  it("creates a Grok planning chat without allocating a sandbox", async () => {
+    currentUser = owner;
+    const response = await call("/api/assistant-chats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ assistant: "planner", model: "x-ai/grok-4.7" }),
+    });
+    expect(response.status).toBe(201);
+    expect(createdSessions[0]).toMatchObject({ model: "x-ai/grok-4.7" });
+    expect(ensureChatCheckout).not.toHaveBeenCalled();
+    expect(ensureContainer).not.toHaveBeenCalled();
   });
 
   it("eagerly warms checkout and container for a new chat", async () => {

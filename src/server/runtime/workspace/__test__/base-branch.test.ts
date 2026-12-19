@@ -256,7 +256,7 @@ describe("switch_base_branch", () => {
 describe("the agent is told the rule", () => {
   it("sends the model to switch_base_branch instead of a bash checkout", async () => {
     const runner = await readFile(new URL("../../agent/agent-runner.ts", import.meta.url), "utf8");
-    const prompt = runner.slice(runner.indexOf("const systemPrompt"), runner.indexOf("].join(\"\\n\")"));
+    const prompt = runner.slice(runner.indexOf("const codingPrompt"), runner.indexOf("].join(\"\\n\")"));
 
     expect(prompt).toContain("switch_base_branch");
     expect(prompt).toMatch(/git checkout/);

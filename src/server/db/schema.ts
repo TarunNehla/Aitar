@@ -66,6 +66,7 @@ export const repositories = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    assistantKey: text("assistant_key"),
     repositoryUrl: text("repository_url").notNull(),
     defaultBranch: text("default_branch").notNull().default("main"),
     githubRepositoryId: bigint("github_repository_id", { mode: "number" }),
@@ -81,6 +82,7 @@ export const repositories = pgTable(
     ...timestamps,
   },
   (table) => [
+    uniqueIndex("assistant_owner_idx").on(table.ownerUserId, table.assistantKey),
     index("repositories_owner_idx").on(table.ownerUserId),
     index("repositories_installation_idx").on(table.githubInstallationId),
     uniqueIndex("repositories_owner_github_repository_idx")

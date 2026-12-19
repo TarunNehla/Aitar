@@ -36,6 +36,7 @@ vi.mock("../../db/github-store.js", () => ({
 const { withRepositoryGitAccess, readOnlyContentsPermissions } = await import("../repository-access.js");
 
 const privateRepository: RepositoryRow = {
+  assistantKey: null,
   id: "repository-uuid",
   ownerUserId: "user-owner",
   name: "service",

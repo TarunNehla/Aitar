@@ -30,6 +30,7 @@ import {
 import {
   createRepository,
   createQueuedUserMessage,
+  assistantWorkspace,
   createSession,
   createUserMessageAndRun,
   deleteQueuedMessage,
@@ -81,6 +82,8 @@ const githubRepositoryInput = z.object({
 });
 
 const modelInput = z.enum(modelCatalog.map((option) => option.id) as [string, ...string[]]);
+
+import { assistantIds, assistants } from "../shared/assistants.js";
 
 const sessionInput = z.object({
   title: z.string().trim().min(1).max(120).default("New session"),
@@ -148,6 +151,7 @@ function appRedirect(searchParameters: Record<string, string>): string {
 }
 
 async function chatCheckout(relation: SessionRelation, userId: string) {
+  if (relation.repository.assistantKey) throw new Error("This chat has no checkout");
   return withRepositoryGitAccess({ repository: relation.repository, userId }, (gitEnvironment) =>
     workspaceManager.ensureChatCheckout({
       chatId: relation.session.id,
@@ -330,6 +334,7 @@ export function createApi() {
         validateRepositoryUrl(selected.cloneUrl);
         const repositoryId = randomUUID();
         const draft: RepositoryRow = {
+          assistantKey: null,
           id: repositoryId,
           ownerUserId: user.id,
           name: input.name ?? selected.name,
@@ -393,6 +398,19 @@ export function createApi() {
   );
 
   app.post(
+    "/api/assistant-chats",
+    asyncRoute(async (request, response) => {
+      const input = sessionInput.extend({ assistant: z.enum(assistantIds) }).parse(request.body);
+      const workspace = await assistantWorkspace(authenticatedUser(request).id, input.assistant, assistants[input.assistant].name);
+      const session = await createSession({
+        id: randomUUID(), repositoryId: workspace.id, title: input.title,
+        model: input.model, thinkingLevel: input.thinkingLevel, baseBranch: workspace.defaultBranch,
+      });
+      response.status(201).json({ session: sessionView(session) });
+    }),
+  );
+
+  app.post(
     "/api/repositories/:repositoryId/chats",
     asyncRoute(async (request, response) => {
       const input = sessionInput.parse(request.body);
@@ -408,7 +426,7 @@ export function createApi() {
         baseBranch: repository.defaultBranch,
       });
 
-      if (containerPool.acquire(session.id, session.id, repository.id)) {
+      if (!repository.assistantKey && containerPool.acquire(session.id, session.id, repository.id)) {
         void warmSession({
           chatId: session.id,
           sessionId: session.id,
@@ -561,6 +579,10 @@ export function createApi() {
       const relation = await requireSession(request, response);
       if (!relation) return;
 
+      if (relation.repository.assistantKey) {
+        response.json({ status: "ready" });
+        return;
+      }
       const chatId = relation.session.id;
       if (containerPool.get(chatId)) {
         containerPool.touch(chatId);
@@ -613,13 +635,13 @@ export function createApi() {
 
       const created = await createUserMessageAndRun({ sessionId, ...input });
 
-      if (!containerPool.get(sessionId)) {
+      if (!relation.repository.assistantKey && !containerPool.get(sessionId)) {
         if (!containerPool.acquire(sessionId, sessionId, relation.repository.id)) {
           response.status(503).json({ error: "No container slots available. Try again shortly." });
           return;
         }
       }
-      containerPool.markRunActive(sessionId);
+      if (!relation.repository.assistantKey) containerPool.markRunActive(sessionId);
 
       const runInput: RunInput = {
         id: created.run.id,
@@ -632,7 +654,7 @@ export function createApi() {
       };
 
       void executeRun(runInput, relation).finally(() => {
-        containerPool.markRunIdle(sessionId);
+        if (!relation.repository.assistantKey) containerPool.markRunIdle(sessionId);
       });
 
       response.status(202).json(created);
