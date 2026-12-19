@@ -122,3 +122,30 @@ it("supports both OAuth providers and optional email access", async () => {
     );
   }
 });
+it("passes tool choices to a single message and clears them after send", async () => {
+  render(<Conversation id="item0" user="test" refresh={vi.fn()} />);
+  const input = await screen.findByLabelText("Message");
+  const dialog = HTMLDialogElement.prototype;
+  const show = dialog.showModal,
+    close = dialog.close;
+  dialog.showModal = function () {
+    this.open = true;
+  };
+  dialog.close = function () {
+    this.open = false;
+  };
+  try {
+    fireEvent.click(screen.getByText("Tools"));
+    fireEvent.click(screen.getByText("Web search"));
+    fireEvent.click(screen.getByText("Agent team"));
+    fireEvent.click(screen.getByText("Done"));
+    fireEvent.change(input, { target: { value: "Find news" } });
+    fireEvent.click(screen.getByLabelText("Send"));
+    await waitFor(() => expect(screen.queryByText("Web search ×")).toBeNull());
+    const sent = send.mock.calls.find(([path]) => path.endsWith("/messages"));
+    expect(JSON.parse(String(sent?.[1]?.body)).tools).toEqual(["web", "team"]);
+  } finally {
+    dialog.showModal = show;
+    dialog.close = close;
+  }
+});

@@ -242,7 +242,7 @@ describe("chat creation", () => {
   it("never persists a run when coding slots are full", async () => {
     currentUser = owner;
     const { containerPool } = await import("../runtime/container-pool.js");
-    const acquire = vi.spyOn(containerPool, "acquire").mockReturnValueOnce(false);
+    const acquire = vi.spyOn(containerPool, "acquire").mockResolvedValueOnce(false);
     try {
       const response = await call("/api/sessions/" + ownedSession.id + "/messages", {
         method: "POST",
@@ -393,4 +393,27 @@ describe("API authorization", () => {
     const response = await call("/api/github/installations/500/repositories");
     expect(response.status).toBe(403);
   });
+});
+it("checks ownership before preview or manual control", async () => {
+  currentUser = intruder;
+  const url = "/api/sessions/" + ownedSession.id + "/browser";
+  expect((await call(url)).status).toBe(403);
+  expect(
+    (
+      await call(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "take" }),
+      })
+    ).status,
+  ).toBe(403);
+});
+it("requires the controlling tab for interactive input", async () => {
+  currentUser = owner;
+  const result = await call("/api/sessions/" + ownedSession.id + "/browser", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-aitar-operator": crypto.randomUUID() },
+    body: JSON.stringify({ kind: "text", text: "not sent" }),
+  });
+  expect(result.status).toBe(409);
 });

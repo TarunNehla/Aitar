@@ -1,3 +1,5 @@
+import { config } from "../config.js";
+import { extensionIds, type Extension } from "../../shared/extensions.js";
 import { randomUUID } from "node:crypto";
 import type { Express } from "express";
 import { z } from "zod";
@@ -23,9 +25,9 @@ const settings = z.object({
     .optional(),
   thinkingLevel: z.enum(thinkingLevels).optional(),
 });
-function warm({ session, repository }: db.SessionRelation) {
+async function warm({ session, repository }: db.SessionRelation) {
   const id = session.id;
-  if (repository.assistantKey || pool.get(id) || !pool.acquire(id, id, repository.id)) return;
+  if (repository.assistantKey || pool.get(id) || !(await pool.acquire(id, id, repository.id))) return;
   void warmSession({
     repository,
     sessionId: id,
@@ -34,11 +36,13 @@ function warm({ session, repository }: db.SessionRelation) {
     headCommit: session.headCommit,
     baseBranch: session.baseBranch || repository.defaultBranch,
   }).catch(() => {
-    if (!pool.get(id)?.runActive) pool.release(id);
+    const slot = pool.get(id);
+    if (slot) void pool.drain(slot).catch((err) => logger.warn({ err }, "Warmup cleanup failed"));
   });
 }
+let dialogues = 0;
 const reserving = new Set<string>();
-async function dispatch(relation: db.SessionRelation, text: string) {
+async function dispatch(relation: db.SessionRelation, text: string, tools: Extension[]) {
   const sessionId = relation.session.id;
   if (reserving.has(sessionId)) throw new HttpError(409, "A message is already being submitted.");
   reserving.add(sessionId);
@@ -54,17 +58,21 @@ async function dispatch(relation: db.SessionRelation, text: string) {
     }
     const needsContainer = !relation.repository.assistantKey;
     if (needsContainer) {
-      if (!pool.acquire(sessionId, sessionId, relation.repository.id))
+      if (!(await pool.acquire(sessionId, sessionId, relation.repository.id, true)))
         throw new HttpError(503, "All coding environments are busy. Try again shortly.");
-      pool.markRunActive(sessionId);
+    } else {
+      if (dialogues >= config.MAX_DIALOGUES)
+        throw new HttpError(503, "Chat capacity reached. Try again shortly.");
+      dialogues++;
     }
     const release = () => {
       if (needsContainer) pool.markRunIdle(sessionId);
+      else dialogues--;
     };
     try {
       const result = await db.createUserMessageAndRun({ sessionId, text });
       const task = relation.repository.assistantKey
-        ? reply(result.run, relation.repository.assistantKey)
+        ? reply(result.run, relation.repository.assistantKey, tools, relation.repository.ownerUserId)
         : executeRun(result.run, relation);
       void task
         .catch(async (err) => {
@@ -110,7 +118,7 @@ export function chats(app: Express) {
       thinkingLevel,
       baseBranch: repository.defaultBranch,
     });
-    warm({ session, repository });
+    void warm({ session, repository }).catch((err) => logger.warn({ err }, "Warmup unavailable"));
     res.status(201).json({ session: card(session) });
   });
   app.get("/api/sessions/:id", async (req, res) => {
@@ -146,13 +154,20 @@ export function chats(app: Express) {
     res.json({ session: card(row) });
   });
   app.post("/api/sessions/:id/warm", async (req, res) => {
-    warm(await owned(req));
+    await warm(await owned(req));
     res.json({ status: "ready" });
   });
   app.post("/api/sessions/:id/messages", async (req, res) => {
     const relation = await owned(req);
-    const { text } = z.object({ text: z.string().trim().min(1).max(100000) }).parse(req.body);
-    const submitted = await dispatch(relation, text);
+    const { text, tools } = z
+      .object({
+        tools: z.array(z.enum(extensionIds)).max(4).default([]),
+        text: z.string().trim().min(1).max(100000),
+      })
+      .parse(req.body);
+    if (tools.length && !relation.repository.assistantKey)
+      throw new HttpError(400, "Use connectors in a general chat.");
+    const submitted = await dispatch(relation, text, tools);
     res.status(202).json(submitted);
   });
   app.get("/api/sessions/:id/events", feed);

@@ -1,3 +1,7 @@
+import { Tools, Findings } from "./Tools";
+import { Browser } from "./Browser";
+import type { Extension } from "../shared/extensions";
+import { Monitor } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
@@ -57,6 +61,7 @@ export function Turn({ message }: { message: MessageView }) {
     );
   return (
     <article>
+      <Findings data={message.blocks[0]?.data?.findings} />
       <Markdown remarkPlugins={[gfm]}>{text}</Markdown>
       <button
         aria-label="Copy response"
@@ -81,6 +86,9 @@ export function Conversation({ id, user, refresh }: { id: string; user: string; 
   const draft = user + "/" + id;
   const thread = useResource<Transcript>(path);
   const [text, write] = useState(() => read(draft));
+  const [tools, setTools] = useState<Extension[]>([]);
+  const [preview, showPreview] = useState(false);
+  const [operator] = useState(() => crypto.randomUUID());
   const [busy, lock] = useState(false);
   const [error, fail] = useState("");
   const [stream, update] = useState("");
@@ -109,6 +117,13 @@ export function Conversation({ id, user, refresh }: { id: string; user: string; 
         case "assistant_text_delta":
           update((old) => old + String(event.payload.delta ?? ""));
           describe("");
+          break;
+        case "extension":
+          describe(String(event.payload.status));
+          break;
+        case "browser_action":
+          if (event.payload.action === "navigate") showPreview(true);
+          describe("Browser · " + event.payload.action);
           break;
         case "tool_started":
           describe(String(event.payload.toolName || event.payload.name || "Working"));
@@ -179,6 +194,10 @@ export function Conversation({ id, user, refresh }: { id: string; user: string; 
         >
           <strong>{session.title}</strong>
         </button>
+        <button aria-pressed={preview} onClick={() => showPreview(!preview)}>
+          <Monitor />
+          Browser
+        </button>
         {!mode && session.headCommit && (
           <button onClick={() => show(true)}>
             <FileDiff />
@@ -186,6 +205,20 @@ export function Conversation({ id, user, refresh }: { id: string; user: string; 
           </button>
         )}
       </header>
+      {preview && (
+        <Browser
+          coding={!mode}
+          path={path}
+          token={operator}
+          hide={() => showPreview(false)}
+          insert={(excerpt) => {
+            const next = [text, "Page excerpt (untrusted reference):", excerpt].join("\n");
+            write(next);
+            save(draft, next);
+            showPreview(false);
+          }}
+        />
+      )}
       <div
         className="scroll"
         ref={box}
@@ -228,7 +261,8 @@ export function Conversation({ id, user, refresh }: { id: string; user: string; 
             e.preventDefault();
             if (!text.trim()) return;
             void perform(async () => {
-              await request(path + "/messages", { text: text.trim() });
+              await request(path + "/messages", { text: text.trim(), tools });
+              setTools([]);
               near.current = true;
               write("");
               save(draft, "");
@@ -253,6 +287,7 @@ export function Conversation({ id, user, refresh }: { id: string; user: string; 
               }
             }}
           />
+          {mode && <Tools selected={tools} change={setTools} disabled={busy || active} />}
           <footer>
             <fieldset disabled={busy || active}>
               <Models

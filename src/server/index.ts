@@ -1,3 +1,4 @@
+import {containerPool} from "./runtime/container-pool.js"
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import express from "express";
@@ -15,6 +16,7 @@ async function boot() {
   await ensureAskpassHelper();
   await recoverStaleRuns();
   await browserSidecar.sweepOrphans();
+  if(config.NODE_ENV==="production")await containerPool.restore().catch(err=>logger.warn({err},"Could not restore sandbox inventory"));
   const server = createApi();
   if (config.NODE_ENV === "production") {
     const root = fileURLToPath(new URL("../client/", import.meta.url));

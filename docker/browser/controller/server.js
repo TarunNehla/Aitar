@@ -217,6 +217,15 @@ class BrowserController {
         viewport: VIEWPORT,
         deviceScaleFactor: 1,
         ignoreHTTPSErrors: false,
+        serviceWorkers: "block",
+      });
+      await this.context.route("**/*", async route => {
+        try {
+          await this.assertNavigable(route.request().url());
+          await route.continue();
+        } catch {
+          await route.abort().catch(() => {});
+        }
       });
       this.context.setDefaultTimeout(ACTION_TIMEOUT_MS);
       this.context.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS);
@@ -481,6 +490,30 @@ class BrowserController {
     return { matched: "text", durationMs: Date.now() - startedAt };
   }
 
+  async frame() {
+    const page = await this.page();
+    const image = await page.screenshot({ type: "jpeg", quality: 62, scale: "css", timeout: 5000 });
+    return { data: image.toString("base64"), url: page.url(), ...VIEWPORT };
+  }
+
+  async input({kind, x, y, key, text, amount}) {
+    const page = await this.page();
+    if (kind === "click" && Number.isFinite(x) && Number.isFinite(y) &&
+        x >= 0 && x < 1 && y >= 0 && y < 1) {
+      await page.mouse.click(Math.floor(x * VIEWPORT.width), Math.floor(y * VIEWPORT.height));
+    } else if (kind === "key" && /^(Enter|Backspace|Tab|Escape|Arrow(Up|Down|Left|Right)|Space|Delete)$/.test(key)) {
+      await page.keyboard.press(key);
+    } else if (kind === "text" && typeof text === "string" && text.length <= 2000) {
+      await page.keyboard.insertText(text);
+    } else if (kind === "wheel" && Number.isFinite(amount) && Math.abs(amount) <= 1600) {
+      await page.mouse.wheel(0, amount);
+    } else if (kind === "back") {
+      await page.goBack({waitUntil:"domcontentloaded",timeout:10000});
+    } else throw new ControllerError(400, "invalid_input", "Unsupported browser input");
+    this.invalidateRefs();
+    return { ok: true };
+  }
+
   async screenshot({ fullPage }) {
     const page = await this.page();
     const startedAt = Date.now();
@@ -550,6 +583,8 @@ const ROUTES = {
     return { ready: true, maxTabs: MAX_TABS };
   },
   "/navigate": (body) => controller.navigate(body),
+  "/frame": () => controller.frame(),
+  "/input": (body) => controller.input(body),
   "/snapshot": () => controller.snapshot(),
   "/click": (body) => controller.click(body),
   "/type": (body) => controller.type(body),

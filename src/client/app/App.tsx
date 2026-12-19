@@ -87,7 +87,7 @@ function Studio({ user, route }: { user: { id: string; name: string; email: stri
         if (text) {
           save(user.id + "/" + session.id, text);
           try {
-            await request("sessions/" + session.id + "/messages", { text });
+            await request("sessions/" + session.id + "/messages", { text,tools:input.tools });
             save(user.id + "/" + session.id, "");
           } catch (e) {
             fail(problem(e));

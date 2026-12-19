@@ -46,6 +46,7 @@ const secretKeys = [
 const redactPaths = [
   "req.headers.authorization",
   "req.headers.cookie",
+  "req.headers['x-aitar-operator']",
   "req.headers['x-hub-signature-256']",
   "res.headers['set-cookie']",
   "body",

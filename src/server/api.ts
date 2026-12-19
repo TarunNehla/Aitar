@@ -1,3 +1,4 @@
+import {browserRoutes} from "./http/browser.js";
 import express, { type ErrorRequestHandler } from "express";
 import { toNodeHandler } from "better-auth/node";
 import { ZodError } from "zod";
@@ -36,6 +37,7 @@ export function createApi() {
   });
   projects(app);
   chats(app);
+  browserRoutes(app);
   app.use("/api", (_, res) => {
     res.status(404).json({ error: "Unknown route." });
   });

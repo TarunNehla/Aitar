@@ -709,3 +709,179 @@ dialog::backdrop {
     margin-top: 20px;
   }
 }
+.toolstrip,
+.browser-pane .bar,
+.browser-pane form {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.toolstrip {
+  margin-top: 6px;
+}
+.toolstrip > button,
+.browser-pane button {
+  font-size: 13px;
+  padding: 6px 9px;
+}
+.toolstrip > button:not(:first-child),
+.tooloption[aria-pressed="true"],
+.conversation header button[aria-pressed="true"] {
+  background: #eeeafd;
+  color: #55399b;
+}
+.tooloption {
+  display: flex;
+  width: 100%;
+  gap: 16px;
+  text-align: left;
+  margin: 10px 0;
+  padding: 14px;
+}
+.tooloption span {
+  flex: 1;
+  display: grid;
+  gap: 4px;
+  font-weight: 400;
+  font-size: 13px;
+}
+.tooloption strong {
+  font-weight: 600;
+  font-size: 15px;
+}
+.tooloption svg {
+  height: 22px;
+  width: 22px;
+}
+.findings {
+  margin-bottom: 15px;
+  font-size: 14px;
+  padding: 6px 16px;
+  background: #f6f5fa;
+  border-radius: 16px;
+}
+.findings summary {
+  color: var(--accent);
+  font-weight: 550;
+}
+.findings p {
+  white-space: pre-wrap;
+}
+.browser-pane {
+  align-self: center;
+  overflow: auto;
+  max-height: 52dvh;
+  width: min(880px, 100%);
+  flex-shrink: 0;
+  background: #faf9f6;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 12px;
+}
+.browser-pane.wide {
+  position: fixed;
+  inset: 2dvh 2vw;
+  max-height: 96dvh;
+  width: auto;
+  z-index: 8;
+  box-shadow: 0 0 0 100vmax #19112980;
+}
+.browser-pane .bar strong {
+  margin-right: auto;
+  font-size: 14px;
+}
+.browser-pane input {
+  flex: 1;
+  font-size: 14px;
+  padding: 8px;
+}
+.browser-pane .address,
+.browser-pane p {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  margin: 6px;
+}
+.browser-pane .screen {
+  padding: 0;
+  display: block;
+  width: min(100%, 57vh);
+  margin: 8px auto;
+  border-radius: 0;
+}
+.browser-pane.wide .screen {
+  width: min(100%, 105vh);
+}
+.browser-pane .screen:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.browser-pane img {
+  width: 100%;
+  display: block;
+}
+@media (max-width: 760px) {
+  .conversation header button {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .browser-pane {
+    max-height: 45dvh;
+  }
+  .browser-pane button {
+    font-size: 12px;
+    padding: 5px;
+  }
+  .toolstrip > button {
+    padding: 4px 7px;
+    font-size: 12px;
+  }
+  .tooloption {
+    padding: 9px;
+    gap: 9px;
+  }
+  .toolstrip dialog {
+    padding: 16px;
+  }
+}
+.browser-pane:not(.wide):has(.screen:not(:disabled)) {
+  max-height: 65dvh;
+}
+.browser-pane .bar:first-child {
+  position: sticky;
+  top: -12px;
+  padding-block: 5px;
+  background: var(--paper);
+  z-index: 1;
+}
+.browser-pane .address {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.browser-pane:not(.wide) .screen:not(:disabled) {
+  width: min(100%, max(220px, calc(104dvh - 425px)));
+}
+.browser-pane.wide .screen:not(:disabled) {
+  width: min(100%, max(300px, calc(150dvh - 430px)));
+}
+@media (max-width: 760px) {
+  .browser-pane:not(.wide):has(.screen:not(:disabled)) {
+    max-height: 53dvh;
+  }
+  .browser-pane .bar:first-child {
+    position: static;
+    padding: 0;
+  }
+  .browser-pane .bar button {
+    font-size: 12px;
+    padding: 4px;
+  }
+  .browser-pane .bar strong {
+    font-size: 12px;
+  }
+  .browser-pane .address {
+    margin: 3px;
+  }
+}

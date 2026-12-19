@@ -1,10 +1,12 @@
+import { Tools } from "./Tools";
+import type { Extension } from "../shared/extensions";
 import { useState } from "react";
 import { Feather, Map, MessagesSquare, ScanEye, ArrowRight } from "lucide-react";
 import { assistantIds, assistants, type AssistantId } from "../shared/assistants";
 import { Brand, Horizon, Models, Notice } from "./ui";
 import { go, read, save } from "./data";
 const icons = { chat: MessagesSquare, writer: Feather, critic: ScanEye, planner: Map };
-export type Draft = { text: string; assistant: AssistantId; model: string };
+export type Draft = { text: string; assistant: AssistantId; model: string; tools: Extension[] };
 export function Start({
   submit,
   busy = false,
@@ -16,13 +18,14 @@ export function Start({
 }) {
   const [assistant, pick] = useState(() => assistantIds.find((id) => id === read("mode")) || "chat");
   const [model, choose] = useState(() => read("model"));
+  const [tools, setTools] = useState<Extension[]>([]);
   const [text, write] = useState(() => read("idea"));
   return (
     <form
       className="start"
       onSubmit={(e) => {
         e.preventDefault();
-        submit({ text: text.trim(), assistant, model });
+        submit({ text: text.trim(), assistant, model, tools });
       }}
     >
       <div className="modes">
@@ -44,6 +47,7 @@ export function Start({
           value={text}
           onChange={(e) => write(e.target.value)}
         />
+        {!guest && <Tools selected={tools} change={setTools} disabled={busy} />}
         <footer>
           <Models model={model} choose={choose} />
           <button className="solid" disabled={busy}>

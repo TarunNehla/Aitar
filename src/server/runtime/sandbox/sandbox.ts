@@ -130,7 +130,8 @@ export class Sandbox {
   }
 
   async removeContainer(chatId: string): Promise<void> {
-    await runProcess("docker", ["rm", "-f", containerName(chatId)], { timeoutMs: 60_000 });
+    const removed=await runProcess("docker", ["rm", "-f", containerName(chatId)], { timeoutMs: 60_000 });
+    if(removed.exitCode!==0&&!removed.stderr.includes("No such container"))throw Error("Could not retire sandbox");
   }
 
   /** Runs an argument vector inside the chat container without a shell. */

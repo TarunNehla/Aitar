@@ -40,6 +40,8 @@ const envSchema = z.object({
   SANDBOX_TIMEOUT_SECONDS: z.coerce.number().int().positive().default(300),
   SANDBOX_MAX_PROCESSES: z.coerce.number().int().positive().default(8),
   BROWSER_ENABLED: z.enum(["true", "false"]).default("true"),
+  MAX_BROWSER_SLOTS:z.coerce.number().int().positive().default(2),
+  MAX_DIALOGUES:z.coerce.number().int().positive().default(8),
   BROWSER_IMAGE: z.string().default("aitar-browser:chromium"),
   BROWSER_MEMORY_MB: z.coerce.number().int().positive().default(1024),
   BROWSER_CPUS: z.coerce.number().positive().default(0.5),

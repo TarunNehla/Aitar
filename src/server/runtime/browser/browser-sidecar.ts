@@ -44,20 +44,32 @@ export interface SidecarHandle {
 
 export function browserIsolationArguments(): string[] {
   return [
-    "--user", "10001:10001",
-    "--cap-drop", "ALL",
-    "--security-opt", "no-new-privileges:true",
-    "--security-opt", `seccomp=${seccompProfilePath()}`,
+    "--user",
+    "10001:10001",
+    "--cap-drop",
+    "ALL",
+    "--security-opt",
+    "no-new-privileges:true",
+    "--security-opt",
+    `seccomp=${seccompProfilePath()}`,
     "--read-only",
-    "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m,mode=1777",
-    "--tmpfs", "/home/pw:rw,nosuid,nodev,size=64m,mode=0700,uid=10001,gid=10001",
-    "--shm-size", "128m",
-    "--ipc", "private",
+    "--tmpfs",
+    "/tmp:rw,nosuid,nodev,size=256m,mode=1777",
+    "--tmpfs",
+    "/home/pw:rw,nosuid,nodev,size=64m,mode=0700,uid=10001,gid=10001",
+    "--shm-size",
+    "128m",
+    "--ipc",
+    "private",
     "--init",
-    "--memory", `${config.BROWSER_MEMORY_MB}m`,
-    "--memory-swap", `${config.BROWSER_MEMORY_MB}m`,
-    "--cpus", String(config.BROWSER_CPUS),
-    "--pids-limit", String(config.BROWSER_PIDS_LIMIT),
+    "--memory",
+    `${config.BROWSER_MEMORY_MB}m`,
+    "--memory-swap",
+    `${config.BROWSER_MEMORY_MB}m`,
+    "--cpus",
+    String(config.BROWSER_CPUS),
+    "--pids-limit",
+    String(config.BROWSER_PIDS_LIMIT),
   ];
 }
 
@@ -90,14 +102,19 @@ export class BrowserSidecar {
     return this.handles.size;
   }
 
-  async ensure(chatId: string): Promise<SidecarHandle> {
+  async ensure(chatId: string, standalone = false): Promise<SidecarHandle> {
     const running = this.handles.get(chatId);
     if (running) return running;
 
     const existing = this.starting.get(chatId);
     if (existing) return existing;
 
-    const started = this.start(chatId)
+    if (this.handles.size + this.starting.size >= config.MAX_BROWSER_SLOTS) throw Error("All browsers busy");
+    const started = this.start(chatId, standalone)
+      .catch(async (err) => {
+        await this.remove(chatId).catch(() => {});
+        throw err;
+      })
       .then((handle) => {
         this.handles.set(chatId, handle);
         return handle;
@@ -124,7 +141,10 @@ export class BrowserSidecar {
       { timeoutMs: 30_000 },
     );
     if (inspected.exitCode === 0) {
-      const attached = inspected.stdout.split("\n").map((line) => line.trim()).filter(Boolean);
+      const attached = inspected.stdout
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
       for (const container of attached) {
         await runProcess("docker", ["network", "disconnect", "-f", network, container], { timeoutMs: 30_000 });
       }
@@ -141,7 +161,10 @@ export class BrowserSidecar {
       ["ps", "-a", "--filter", `name=^/${BROWSER_CONTAINER_PREFIX}`, "--format", "{{.Names}}"],
       { timeoutMs: 30_000 },
     );
-    const containers = listed.stdout.split("\n").map((line) => line.trim()).filter(Boolean);
+    const containers = listed.stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
     for (const container of containers) {
       await runProcess("docker", ["rm", "-f", container], { timeoutMs: 60_000 });
     }
@@ -151,7 +174,10 @@ export class BrowserSidecar {
       ["network", "ls", "--filter", `name=^${BROWSER_NETWORK_PREFIX}`, "--format", "{{.Name}}"],
       { timeoutMs: 30_000 },
     );
-    const names = networks.stdout.split("\n").map((line) => line.trim()).filter(Boolean);
+    const names = networks.stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
     for (const network of names) {
       await this.removeNetwork(network);
     }
@@ -165,7 +191,7 @@ export class BrowserSidecar {
     return { containers: containers.length, networks: names.length };
   }
 
-  private async start(chatId: string): Promise<SidecarHandle> {
+  private async start(chatId: string, standalone: boolean): Promise<SidecarHandle> {
     await this.assertImagePresent();
 
     const network = browserNetworkName(chatId);
@@ -173,7 +199,7 @@ export class BrowserSidecar {
     const token = randomBytes(32).toString("hex");
 
     await this.ensureNetwork(network);
-    await this.attachAgentContainer(network, chatId);
+    if (!standalone) await this.attachAgentContainer(network, chatId);
     if (this.selfContainer) await this.connectContainer(network, this.selfContainer);
 
     await runProcess("docker", ["rm", "-f", container], { timeoutMs: 30_000 });
@@ -183,7 +209,9 @@ export class BrowserSidecar {
     const variables = controllerEnvironment(token);
     await writeFile(
       environmentFile,
-      Object.entries(variables).map(([key, value]) => `${key}=${value}`).join("\n"),
+      Object.entries(variables)
+        .map(([key, value]) => `${key}=${value}`)
+        .join("\n"),
       { mode: 0o600 },
     );
 
@@ -191,13 +219,19 @@ export class BrowserSidecar {
       await runChecked(
         "docker",
         [
-          "run", "-d",
-          "--name", container,
-          "--network", network,
-          "--network-alias", SIDECAR_ALIAS,
+          "run",
+          "-d",
+          "--name",
+          container,
+          "--network",
+          network,
+          "--network-alias",
+          SIDECAR_ALIAS,
           ...(this.selfContainer ? [] : ["--publish", `127.0.0.1::${CONTROLLER_PORT}`]),
-          "--env-file", environmentFile,
-          "--restart", "no",
+          "--env-file",
+          environmentFile,
+          "--restart",
+          "no",
           ...browserIsolationArguments(),
           config.BROWSER_IMAGE,
         ],
@@ -258,7 +292,11 @@ export class BrowserSidecar {
 
   private async publishedEndpoint(container: string): Promise<string> {
     const published = await runChecked("docker", ["port", container, String(CONTROLLER_PORT)], { timeoutMs: 30_000 });
-    const line = published.stdout.split("\n").map((entry) => entry.trim()).filter(Boolean)[0] ?? "";
+    const line =
+      published.stdout
+        .split("\n")
+        .map((entry) => entry.trim())
+        .filter(Boolean)[0] ?? "";
     const port = line.slice(line.lastIndexOf(":") + 1);
     if (!/^\d+$/.test(port)) throw new Error("The browser sidecar did not publish a controller port");
     return `http://127.0.0.1:${port}`;

@@ -1,3 +1,4 @@
+import { control } from "./control.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -110,7 +111,7 @@ export class BrowserSessions {
       const message = payload?.error?.message ?? `Browser action failed with status ${response.status}`;
       throw new Error(String(message));
     }
-    this.activity.set(handle.chatId, { lastActivityAt: Date.now() });
+    if (action !== "/frame") this.activity.set(handle.chatId, { lastActivityAt: Date.now() });
     return payload;
   }
 
@@ -232,6 +233,29 @@ export class BrowserSessions {
     );
   }
 
+  isOpen(id: string) {
+    return !!browserSidecar.active(id);
+  }
+  async openForOperator(id: string, standalone: boolean) {
+    if (!config.BROWSER_ENABLED) throw new BrowserDisabledError();
+    const handle = await browserSidecar.ensure(id, standalone);
+    this.activity.set(id, { lastActivityAt: Date.now() });
+    await this.call(handle, "/session", { appAlias: standalone ? "" : AGENT_NETWORK_ALIAS });
+  }
+  async interactive(
+    id: string,
+    action: "frame" | "navigate" | "input" | "snapshot",
+    data: Record<string, unknown> = {},
+  ) {
+    const handle = browserSidecar.active(id);
+    if (!handle) throw Error("Browser closed");
+    if (action !== "frame") this.activity.set(id, { lastActivityAt: Date.now() });
+    const result = await this.call(handle, "/" + action, data);
+    if (action === "snapshot") return { excerpt: String(result.bodyText || "").slice(0, 1500) };
+    if (action !== "frame") return { ok: true };
+    return { data: result.data, url: displayUrlFor(result.url, ""), held: control.held(id) };
+  }
+
   async close(chatId: string): Promise<boolean> {
     const handle = browserSidecar.active(chatId);
     this.activity.delete(chatId);
@@ -239,6 +263,7 @@ export class BrowserSessions {
       await this.call(handle, "/close", {}).catch(() => {});
     }
     await removeBrowserEnvironment(chatId);
+    control.clear(chatId);
     return Boolean(handle);
   }
 

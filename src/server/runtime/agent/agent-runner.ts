@@ -91,7 +91,7 @@ const codingPrompt = [
   "- Use the browser tools rather than curl whenever you are verifying a user interface.",
   "- Call browser_snapshot before clicking or typing, and act on the references it returns instead of guessed selectors or coordinates.",
   "- Read browser_console when a page misbehaves.",
-  "- Call browser_close once the browser is no longer needed.",
+  "- Leave the browser open for review unless the user asks you to close it. If the user takes control, wait for handback, then refresh the snapshot before continuing.",
   "- Skip the browser entirely for work that does not affect a user interface.",
   "",
   "Working rules:",

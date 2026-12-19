@@ -27,7 +27,7 @@ export function Modal({ title, close, children }: { title: string; close: () => 
     <dialog ref={ref} aria-label={title} onCancel={close}>
       <header>
         <h2>{title}</h2>
-        <button aria-label="Close" onClick={close}>
+        <button type="button" aria-label="Close" onClick={close}>
           <X />
         </button>
       </header>

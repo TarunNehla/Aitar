@@ -24,22 +24,35 @@ class EnvironmentReaper {
 
     for (const slot of evicted) {
       try {
-        const relation = await getSession(slot.sessionId);
-        const headCommit = relation?.session.headCommit;
-        if (!headCommit) {
-          reaperLogger.info({ chatId: slot.chatId }, "Skipping eviction — no head commit");
-          continue;
-        }
+        await containerPool.drain(slot, async () => {
+          const relation = await getSession(slot.sessionId);
+          const headCommit = relation?.session.headCommit;
+          if (!headCommit) {
+            reaperLogger.info({ chatId: slot.chatId }, "Skipping eviction — no head commit");
+            return;
+          }
 
-        await workspaceManager.evictChat({
-          chatId: slot.chatId,
-          repositoryId: slot.repositoryId,
-          expectedHeadCommit: headCommit,
+          try {
+            await workspaceManager.evictChat({
+              chatId: slot.chatId,
+              repositoryId: slot.repositoryId,
+              expectedHeadCommit: headCommit,
+            });
+          } catch (error) {
+            reaperLogger.warn({ chatId: slot.chatId, error: errorForLog(error) }, "Checkout retained");
+            return;
+          }
+          await updateSessionEnvironment({ sessionId: slot.sessionId, envStatus: "evicted" });
+          reaperLogger.info(
+            { chatId: slot.chatId, repositoryId: slot.repositoryId },
+            "Idle chat environment evicted",
+          );
         });
-        await updateSessionEnvironment({ sessionId: slot.sessionId, envStatus: "evicted" });
-        reaperLogger.info({ chatId: slot.chatId, repositoryId: slot.repositoryId }, "Idle chat environment evicted");
       } catch (error) {
-        reaperLogger.warn({ error: errorForLog(error), chatId: slot.chatId }, "Chat environment eviction failed");
+        reaperLogger.warn(
+          { error: errorForLog(error), chatId: slot.chatId },
+          "Chat environment eviction failed",
+        );
       }
     }
   }

@@ -1,3 +1,4 @@
+import { control } from "./control.js";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "@earendil-works/pi-ai";
 import { config } from "../../config.js";
@@ -41,7 +42,9 @@ function imageResult(
 const QUESTION_LIMIT = 400;
 
 function inspectionQuestion(value: unknown): string {
-  const question = String(value ?? "").replace(/\s+/g, " ").trim();
+  const question = String(value ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!question) return DEFAULT_INSPECTION_QUESTION;
   return question.length <= QUESTION_LIMIT ? question : `${question.slice(0, QUESTION_LIMIT - 1)}…`;
 }
@@ -175,7 +178,12 @@ export function createBrowserTools(context: BrowserToolContext): AgentTool[] {
         `${outcome.title || "Untitled page"} — ${outcome.url}\n${headings}\n` +
           `${lines.length > 0 ? lines.join("\n") : "(no interactive elements found)"}${truncated}\n\n` +
           `Text: ${String(outcome.bodyText ?? "").slice(0, 1_000)}`,
-        { url: outcome.url, title: outcome.title, elements: outcome.elements.length, truncated: Boolean(outcome.truncated) },
+        {
+          url: outcome.url,
+          title: outcome.title,
+          elements: outcome.elements.length,
+          truncated: Boolean(outcome.truncated),
+        },
       );
     },
   };
@@ -266,14 +274,22 @@ export function createBrowserTools(context: BrowserToolContext): AgentTool[] {
     executionMode: "sequential",
     execute: async (callId, params: any, signal) => {
       const values = (params.values as unknown[]).map(String);
-      const outcome = await browserSessions.act({ ...base, action: "select", body: { ref: String(params.ref), values }, signal });
+      const outcome = await browserSessions.act({
+        ...base,
+        action: "select",
+        body: { ref: String(params.ref), values },
+        signal,
+      });
       const label = elementLabel(outcome.element);
       announce("select", { callId, label, values: values.length });
-      return textResult(`Selected ${values.map((value) => `“${value}”`).join(", ")} in “${label}”. (${outcome.durationMs} ms)`, {
-        label,
-        values,
-        durationMs: outcome.durationMs,
-      });
+      return textResult(
+        `Selected ${values.map((value) => `“${value}”`).join(", ")} in “${label}”. (${outcome.durationMs} ms)`,
+        {
+          label,
+          values,
+          durationMs: outcome.durationMs,
+        },
+      );
     },
   };
 
@@ -282,7 +298,11 @@ export function createBrowserTools(context: BrowserToolContext): AgentTool[] {
     label: "browser press",
     description: "Press a keyboard key on the current page, such as Enter, Escape, Tab, ArrowDown, or PageDown.",
     parameters: Type.Object({
-      key: Type.String({ minLength: 1, maxLength: 40, description: "Key name, for example Enter, Escape, Tab, ArrowDown" }),
+      key: Type.String({
+        minLength: 1,
+        maxLength: 40,
+        description: "Key name, for example Enter, Escape, Tab, ArrowDown",
+      }),
     }),
     executionMode: "sequential",
     execute: async (callId, params: any, signal) => {
@@ -301,10 +321,9 @@ export function createBrowserTools(context: BrowserToolContext): AgentTool[] {
     label: "browser scroll",
     description: "Scroll the current page. Omit amount to move by one viewport.",
     parameters: Type.Object({
-      direction: Type.Union(
-        [Type.Literal("up"), Type.Literal("down"), Type.Literal("left"), Type.Literal("right")],
-        { description: "Direction to scroll" },
-      ),
+      direction: Type.Union([Type.Literal("up"), Type.Literal("down"), Type.Literal("left"), Type.Literal("right")], {
+        description: "Direction to scroll",
+      }),
       amount: Type.Optional(Type.Number({ minimum: 1, description: "Distance in pixels" })),
     }),
     executionMode: "sequential",
@@ -368,11 +387,14 @@ export function createBrowserTools(context: BrowserToolContext): AgentTool[] {
       "Pass a question describing what to check. The image always appears in the chat, and the platform decides " +
       "whether to read it directly or have a vision model describe it.",
     parameters: Type.Object({
-      fullPage: Type.Optional(Type.Boolean({ description: "Capture the whole scrollable page instead of the viewport" })),
+      fullPage: Type.Optional(
+        Type.Boolean({ description: "Capture the whole scrollable page instead of the viewport" }),
+      ),
       question: Type.Optional(
         Type.String({
           maxLength: QUESTION_LIMIT,
-          description: "What to check in the screenshot, for example “Is the heading centred and is any text overflowing?”",
+          description:
+            "What to check in the screenshot, for example “Is the heading centred and is any text overflowing?”",
         }),
       ),
     }),
@@ -539,7 +561,7 @@ export function createBrowserTools(context: BrowserToolContext): AgentTool[] {
   const close: AgentTool = {
     name: "browser_close",
     label: "browser close",
-    description: "Close this chat's browser and release it. Call this once browser verification is finished.",
+    description: "Close this chat's browser and release it. Use when the user asks to close the session.",
     parameters: Type.Object({}),
     executionMode: "sequential",
     execute: async (callId) => {
@@ -549,5 +571,24 @@ export function createBrowserTools(context: BrowserToolContext): AgentTool[] {
     },
   };
 
-  return [navigate, snapshot, click, type, select, press, scroll, wait, screenshot, inspectImage, consoleTool, close];
+  const tools: AgentTool[] = [
+    navigate,
+    snapshot,
+    click,
+    type,
+    select,
+    press,
+    scroll,
+    wait,
+    screenshot,
+    inspectImage,
+    consoleTool,
+    close,
+  ];
+  return tools.map(
+    (tool): AgentTool => ({
+      ...tool,
+      execute: (...args) => control.automated(context.chatId, args[2], () => tool.execute(...args)),
+    }),
+  );
 }
