@@ -1,3 +1,4 @@
+import { routerEfforts } from "../model/efforts.js";
 import { Agent, convertToLlm, type AgentEvent, type AgentMessage } from "@earendil-works/pi-agent-core";
 import {
   createModels,
@@ -442,6 +443,8 @@ async function runToCompletion(run: RunInput, relation: SessionRelation): Promis
     const catalogModel = modelFor(run.model);
     const model: Model<any> = {
       ...catalogModel,
+      contextWindow: contextWindow.tokens,
+      thinkingLevelMap: routerEfforts(run.model, catalogModel.thinkingLevelMap),
       cost: (await modelCapabilities.costRatesFor(run.model)) ?? catalogModel.cost,
       input: capability.supportsImages ? ["text", "image"] : ["text"],
     };

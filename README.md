@@ -106,15 +106,9 @@ Screenshots appear inline in the chat as thumbnails and open full size through a
 
 Each chat carries its own model and thinking level, both chosen from the composer and stored on the session. `OPENROUTER_MODEL` is only the starting point for a chat that names neither.
 
-| Model | Thinking levels | Default |
-| --- | --- | --- |
-| `z-ai/glm-5.3` | low, high, max | max |
-| `z-ai/glm-5.3-flash` | low, high, max | max |
-| `google/gemini-3.8-flash` | low, medium, high | medium |
-| `google/gemini-3.5-flash-lite` | minimal, low, medium, high | minimal |
-| `deepseek/deepseek-v4-flash-0731` | off, low, high, max | high |
+The provider-grouped picker uses [the shared model catalog](src/shared/models.ts). Each model has its own set of reasoning levels and default. Saved conversations keep their original model IDs. The earlier versions group keeps older choices available. Explicit deployment defaults take precedence over the example configuration.
 
-The levels come from the `reasoning` block OpenRouter publishes per model, so every level offered is one the upstream provider accepts. Only DeepSeek can switch reasoning off; the rest require it. A level a model does not accept resolves to the nearest one it does, reaching up before down. Add a model by extending `modelCatalog` in `src/shared/models.ts`, which the composer, the setup form, and the API all validate against.
+Run `pnpm models:check` to check current availability, tool support and reasoning settings against OpenRouter. Export `OPENROUTER_API_KEY` for account-specific checks. Review new releases before adding them to the shared catalog. The check never submits a paid model request.
 
 OpenRouter then picks one of its upstream inference providers for the chosen model.
 

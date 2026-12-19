@@ -1,3 +1,4 @@
+import { routerEfforts } from "./runtime/model/efforts.js";
 import { gather } from "./extensions.js";
 import type { Extension } from "../shared/extensions.js";
 import { createModels, type Message } from "@earendil-works/pi-ai";
@@ -134,6 +135,7 @@ export async function reply(run: RunInput, key: string, tools: Extension[] = [],
         contextWindow: context.tokens,
         cost,
         reasoning: mode !== "off" || base.reasoning,
+        thinkingLevelMap: routerEfforts(model, base.thinkingLevelMap),
       },
       { messages, systemPrompt },
       {

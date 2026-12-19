@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { ArrowUpRight, X } from "lucide-react";
-import { modelCatalog } from "../shared/models";
+import { modelCatalog, modelGroups } from "../shared/models";
 export function Brand() {
   return (
     <a className="brand" href="#/">
@@ -40,10 +40,14 @@ export function Models({ model, choose }: { model: string; choose: (value: strin
     <select aria-label="Model" value={model} onChange={(e) => choose(e.target.value)}>
       {!model && <option value="">Auto</option>}
       {model && !modelCatalog.some((m) => m.id === model) && <option value={model}>{model}</option>}
-      {modelCatalog.map((m) => (
-        <option key={m.id} value={m.id}>
-          {m.label}
-        </option>
+      {modelGroups.map(({ group, options }) => (
+        <optgroup key={group} label={group}>
+          {options.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+        </optgroup>
       ))}
     </select>
   );

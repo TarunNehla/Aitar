@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
 import type { MessageView, SessionEvent } from "../../shared/contracts.js";
-import { asThinkingLevel, defaultThinkingLevelFor, type ThinkingLevel } from "../../shared/models.js";
+import { asThinkingLevel, resolveThinkingLevel, defaultThinkingLevelFor, type ThinkingLevel } from "../../shared/models.js";
 import { config } from "../config.js";
 import { eventHub } from "../events/event-hub.js";
 import { db, sql } from "./client.js";
@@ -116,7 +116,7 @@ export async function createSession(input: {
       title: input.title,
       baseBranch: input.baseBranch,
       defaultModel: model,
-      defaultThinkingLevel: input.thinkingLevel ?? defaultThinkingLevelFor(model),
+      defaultThinkingLevel: resolveThinkingLevel(model,input.thinkingLevel ?? defaultThinkingLevelFor(model)),
     })
     .returning();
   return session;

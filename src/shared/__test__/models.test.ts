@@ -4,6 +4,7 @@ import {
   defaultThinkingLevelFor,
   findModel,
   modelCatalog,
+  modelGroups,
   resolveThinkingLevel,
   thinkingLevels,
   thinkingLevelsFor,
@@ -11,6 +12,12 @@ import {
 } from "../models";
 
 describe("model catalog", () => {
+  it("groups each model exactly once", () => {
+    const ids = modelGroups.flatMap((group) => group.options.map((m) => m.id));
+    expect(new Set(ids).size).toBe(modelCatalog.length);
+    expect(ids).toEqual(modelCatalog.map((m) => m.id));
+  });
+
   it("offers only OpenRouter ids", () => {
     for (const option of modelCatalog) expect(option.id).toMatch(/^[a-z0-9-]+\/[a-z0-9.\-]+$/);
   });

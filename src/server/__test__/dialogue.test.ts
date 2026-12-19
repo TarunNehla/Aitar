@@ -84,7 +84,8 @@ it("streams a Grok reply through the actual provider adapter and stores it once"
         .join("") + "data: [DONE]\n\n";
     return new Response(sse, { headers: { "Content-Type": "text/event-stream" } });
   });
-  await reply(run, "writer");
+  await reply({...run,thinkingLevel:"xhigh"}, "writer");
+  expect(JSON.parse(calls[0]).reasoning.effort).toBe("xhigh");
   expect(calls[0]).toContain(run.model);
   expect(calls[0]).toContain("Hello");
   expect(calls[0]).not.toContain("create_pull_request");

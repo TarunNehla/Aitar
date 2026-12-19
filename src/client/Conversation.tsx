@@ -7,7 +7,7 @@ import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import { ArrowUp, Copy, Download, Square, FileDiff } from "lucide-react";
 import type { CodeChanges, MessageView, SessionEvent } from "../shared/contracts";
-import { thinkingLevelsFor, thinkingLabels, defaultThinkingLevelFor } from "../shared/models";
+import { thinkingLevelsFor, thinkingLabels, resolveThinkingLevel, defaultThinkingLevelFor } from "../shared/models";
 import { assistants } from "../shared/assistants";
 import { problem, read, request, save, type Transcript, useResource } from "./data";
 import { Models, Notice, Modal } from "./ui";
@@ -296,7 +296,7 @@ export function Conversation({ id, user, refresh }: { id: string; user: string; 
               />
               <select
                 aria-label="Reasoning"
-                value={session.defaultThinkingLevel}
+                value={resolveThinkingLevel(session.defaultModel,session.defaultThinkingLevel)}
                 onChange={(e) => configure({ thinkingLevel: e.target.value })}
               >
                 {thinkingLevelsFor(session.defaultModel).map((v) => (
